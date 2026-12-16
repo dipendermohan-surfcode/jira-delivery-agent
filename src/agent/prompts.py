@@ -90,6 +90,34 @@ def plan_request(ticket: Ticket) -> str:
     )
 
 
+def implement_request() -> str:
+    """The turn that switches the model from planning to doing.
+
+    Without this the conversation ends on the model's own plan, and the next
+    call simply continues it: the model restates the plan instead of acting.
+    """
+    return (
+        "The plan is accepted. Implement it now.\n"
+        "\n"
+        "Work only through the tools. Read a file before you edit it, and quote "
+        "old_string byte for byte. Do not reply with prose or restate the plan: "
+        "every turn from here must be a tool call.\n"
+        "\n"
+        "When every acceptance criterion is satisfied, call finish with a summary "
+        "mapping each one to what you did."
+    )
+
+
+def nudge_to_act() -> str:
+    return (
+        "You replied with text instead of calling a tool. Nothing has changed on "
+        "disk yet.\n"
+        "\n"
+        "Call a tool now: list_files or read_file to look around, write_file or "
+        "edit_file to make the change, finish when it is done."
+    )
+
+
 def review_request(
     ticket: Ticket,
     diff: str,

@@ -117,3 +117,53 @@ def test_diff_size_cap_catches_scope_creep(tmp_path):
     result = build(cfg, author).run("WEB-5")
     assert result.outcome is Outcome.BLOCKED
     assert result.reason is StopReason.DIFF_TOO_LARGE
+
+
+def test_the_model_is_told_to_act_after_planning(tmp_path):
+    """The plan turn must be followed by an instruction to use the tools.
+
+    Without it the conversation ends on the model's own plan and the next call
+    continues it, so the model restates the plan and nothing is ever written.
+    """
+    cfg = make_config(tmp_path)
+    seen: list[list[dict]] = []
+
+    class Recorder(ScriptedLlm):
+        def complete(self, **kwargs):
+            seen.append(list(kwargs.get("messages", [])))
+            return super().complete(**kwargs)
+
+    author = Recorder([
+        LlmResponse(text="Checklist: 1. do the thing", usage=Usage(10, 10)),
+        LlmResponse(
+            text="writing",
+            tool_calls=[ToolCall("c1", "write_file", {"path": "contact.html", "content": "<p>x</p>"})],
+            stop_reason="tool_use",
+            usage=Usage(10, 10),
+        ),
+        LlmResponse(
+            text="done",
+            tool_calls=[ToolCall("c2", "finish", {"summary": "done"})],
+            stop_reason="tool_use",
+            usage=Usage(10, 10),
+        ),
+    ])
+    build(cfg, author).run("WEB-6")
+
+    # The second call is the first implementation turn; its last message must be
+    # a user turn telling the model to act.
+    first_impl = seen[1]
+    assert first_impl[-1]["role"] == "user"
+    assert "Implement it now" in first_impl[-1]["content"]
+
+
+def test_a_model_that_only_talks_is_nudged_then_stopped(tmp_path):
+    cfg = make_config(tmp_path)
+    author = ScriptedLlm([
+        LlmResponse(text="Checklist: 1. do the thing", usage=Usage(10, 10)),
+        LlmResponse(text="Here is the plan again, in prose.", usage=Usage(10, 10)),
+    ])
+    result = build(cfg, author).run("WEB-7")
+    assert result.outcome is Outcome.BLOCKED
+    assert result.reason is StopReason.PROVIDER_ERROR
+    assert "instead of using the tools" in result.message

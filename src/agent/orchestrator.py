@@ -26,6 +26,8 @@ from agent.prompts import (
     AUTHOR_SYSTEM,
     REVIEWER_SYSTEM,
     fix_request,
+    implement_request,
+    nudge_to_act,
     plan_request,
     review_request,
     ticket_brief,
@@ -45,6 +47,9 @@ from agent.tools import TOOL_SCHEMAS, ForbiddenPath, ToolBox, ToolError
 # Images are the expensive part of a review call, so they are capped.
 MAX_REVIEW_DESIGNS = 3
 MAX_REVIEW_IMAGES = 7
+
+# How many times to remind the author model to use its tools before giving up.
+MAX_NUDGES = 2
 
 
 class Orchestrator:
@@ -163,6 +168,10 @@ class Orchestrator:
         branch = self.cfg.scm.branch_pattern.format(issue_key=issue_key)
         self.scm.create_branch(branch)
         log.event("branch_created", branch=branch)
+
+        # The plan is agreed; tell it to act. Without this turn the conversation
+        # ends on the model's own plan and the next call just continues it.
+        messages.append({"role": "user", "content": implement_request()})
 
         # 5-7. Implement, then verify, with a bounded repair loop.
         checks: list[CheckResult] = []
@@ -345,6 +354,7 @@ class Orchestrator:
         self, messages: list[dict[str, Any]], toolbox: ToolBox, budget: RunBudget, log: RunLog
     ) -> None:
         """The agent loop proper: call the model, run what it asks for, feed results back."""
+        nudges = 0
         while True:
             budget.tick()
             response = self.author.complete(
@@ -357,12 +367,22 @@ class Orchestrator:
             messages.append(self._assistant_message(response))
 
             if not response.tool_calls:
-                log.event("author_stopped_without_tools", text=response.text)
                 if toolbox.finished_summary:
                     return
+                log.event(
+                    "author_stopped_without_tools", nudged=nudges, text=response.text[:500]
+                )
+                if nudges < MAX_NUDGES:
+                    # One reminder costs a turn. Failing the run here costs the
+                    # whole ticket, and a model that drifts into prose usually
+                    # recovers when told plainly to act.
+                    nudges += 1
+                    messages.append({"role": "user", "content": nudge_to_act()})
+                    continue
                 raise StopRun(
-                    StopReason.AMBIGUOUS_SCOPE,
-                    "the author model stopped without finishing: " + response.text[:600],
+                    StopReason.PROVIDER_ERROR,
+                    "the author model kept replying with text instead of using the tools, "
+                    f"after {nudges} reminder(s). Last reply: " + response.text[:400],
                 )
 
             results = []
