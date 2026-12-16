@@ -141,6 +141,7 @@ class StopReason(str, Enum):
     REVIEW_REJECTED = "review_rejected"
     DIFF_TOO_LARGE = "diff_too_large"
     BUDGET_EXHAUSTED = "budget_exhausted"
+    STUCK_IN_LOOP = "stuck_in_loop"
     PROVIDER_ERROR = "provider_error"
 
 

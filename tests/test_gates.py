@@ -167,3 +167,53 @@ def test_a_model_that_only_talks_is_nudged_then_stopped(tmp_path):
     assert result.outcome is Outcome.BLOCKED
     assert result.reason is StopReason.PROVIDER_ERROR
     assert "instead of using the tools" in result.message
+
+
+def test_an_identical_repeated_call_is_caught_as_a_loop(tmp_path):
+    """A model that keeps listing the same folder is stuck, not researching.
+
+    The iteration cap would catch it eventually, but only after spending the
+    whole token budget and reporting budget_exhausted, which sends you looking
+    at the wrong thing.
+    """
+    cfg = make_config(tmp_path, max_iterations=50)
+    author = ScriptedLlm([
+        LlmResponse(text="plan", usage=Usage(10, 10)),
+        LlmResponse(
+            text="looking around",
+            tool_calls=[ToolCall("c1", "list_files", {"path": "."})],
+            stop_reason="tool_use",
+            usage=Usage(10, 10),
+        ),
+    ])
+    result = build(cfg, author).run("WEB-8")
+    assert result.outcome is Outcome.BLOCKED
+    assert result.reason is StopReason.STUCK_IN_LOOP
+    assert "identical arguments" in result.message
+    # and it stops long before the iteration cap
+    assert result.usage.total < 200
+
+
+def test_a_repeat_warning_does_not_stop_a_run_that_recovers(tmp_path):
+    """Two identical calls earn a warning; the run continues if the model acts."""
+    cfg = make_config(tmp_path)
+    look = ToolCall("c1", "list_files", {"path": "."})
+    author = ScriptedLlm([
+        LlmResponse(text="plan", usage=Usage(10, 10)),
+        LlmResponse(text="look", tool_calls=[look], stop_reason="tool_use", usage=Usage(10, 10)),
+        LlmResponse(text="look again", tool_calls=[look], stop_reason="tool_use", usage=Usage(10, 10)),
+        LlmResponse(
+            text="writing",
+            tool_calls=[ToolCall("c2", "write_file", {"path": "contact.html", "content": "<p>x</p>"})],
+            stop_reason="tool_use",
+            usage=Usage(10, 10),
+        ),
+        LlmResponse(
+            text="done",
+            tool_calls=[ToolCall("c3", "finish", {"summary": "done"})],
+            stop_reason="tool_use",
+            usage=Usage(10, 10),
+        ),
+    ])
+    result = build(cfg, author).run("WEB-9")
+    assert result.outcome is Outcome.DELIVERED

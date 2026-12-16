@@ -118,6 +118,18 @@ def nudge_to_act() -> str:
     )
 
 
+def repeating_warning(name: str, count: int) -> str:
+    return (
+        f"You have now called {name} with the same arguments {count} times and the "
+        "result has not changed. Repeating it will not tell you anything new.\n"
+        "\n"
+        "If the work is done, call finish. If something is still missing, make the "
+        "change with write_file or edit_file. If you are stuck because the ticket "
+        "asks for something that is not possible here, say so in a finish summary "
+        "and explain what is left."
+    )
+
+
 def review_request(
     ticket: Ticket,
     diff: str,

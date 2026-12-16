@@ -29,6 +29,7 @@ from agent.prompts import (
     implement_request,
     nudge_to_act,
     plan_request,
+    repeating_warning,
     review_request,
     ticket_brief,
     verify_fix_request,
@@ -50,6 +51,12 @@ MAX_REVIEW_IMAGES = 7
 
 # How many times to remind the author model to use its tools before giving up.
 MAX_NUDGES = 2
+
+# An identical tool call repeated this many times is a loop, not research. The
+# iteration cap would eventually catch it, but only after spending the whole
+# token budget and reporting the wrong reason.
+REPEAT_WARN = 2
+REPEAT_STOP = 4
 
 
 class Orchestrator:
@@ -355,6 +362,7 @@ class Orchestrator:
     ) -> None:
         """The agent loop proper: call the model, run what it asks for, feed results back."""
         nudges = 0
+        repeats: dict[str, int] = {}
         while True:
             budget.tick()
             response = self.author.complete(
@@ -387,7 +395,37 @@ class Orchestrator:
 
             results = []
             for call in response.tool_calls:
+                signature = _signature(call)
+                repeats[signature] = repeats.get(signature, 0) + 1
+                seen = repeats[signature]
+
+                if seen >= REPEAT_STOP:
+                    log.event("stuck", tool=call.name, repeats=seen)
+                    raise StopRun(
+                        StopReason.STUCK_IN_LOOP,
+                        f"the author model called {call.name} with identical arguments "
+                        f"{seen} times without making progress. "
+                        + (
+                            f"Work was written first: {', '.join(sorted(toolbox.touched))}. "
+                            "It is on the branch but was never finished."
+                            if toolbox.touched
+                            else "Nothing was written."
+                        ),
+                    )
+
+                if seen >= REPEAT_WARN:
+                    log.event("repeat_warning", tool=call.name, repeats=seen)
+                    results.append(
+                        {
+                            "call_id": call.id,
+                            "content": repeating_warning(call.name, seen),
+                            "is_error": True,
+                        }
+                    )
+                    continue
+
                 results.append(self._run_tool(call, toolbox, log))
+
             messages.append({"role": "user", "content": results, "_tool_results": True})
 
             if toolbox.finished_summary:
@@ -569,6 +607,18 @@ def _open_questions(plan: str) -> list[str]:
             continue
         questions.append(cleaned)
     return questions
+
+
+def _signature(call: ToolCall) -> str:
+    """Identifies a tool call for loop detection. Arguments are truncated so a
+    large write still compares equal to an identical large write."""
+    import json
+
+    try:
+        rendered = json.dumps(call.arguments, sort_keys=True)
+    except TypeError:
+        rendered = str(call.arguments)
+    return f"{call.name}:{rendered[:500]}"
 
 
 def _brief_args(args: dict[str, Any]) -> dict[str, Any]:
