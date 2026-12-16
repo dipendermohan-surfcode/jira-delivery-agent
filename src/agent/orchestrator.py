@@ -52,6 +52,12 @@ MAX_REVIEW_IMAGES = 7
 # How many times to remind the author model to use its tools before giving up.
 MAX_NUDGES = 2
 
+# Tool results are resent on every later call, so the cost of one file read is
+# paid once per remaining turn. The newest results are what the model is
+# working from; older ones only need to say what happened.
+KEEP_FULL_RESULTS = 3
+COMPACTED_LENGTH = 160
+
 # An identical tool call repeated this many times is a loop, not research. The
 # iteration cap would eventually catch it, but only after spending the whole
 # token budget and reporting the wrong reason.
@@ -365,6 +371,7 @@ class Orchestrator:
         repeats: dict[str, int] = {}
         while True:
             budget.tick()
+            _compact_history(messages)
             response = self.author.complete(
                 system=AUTHOR_SYSTEM,
                 messages=messages,
@@ -449,7 +456,11 @@ class Orchestrator:
     def _user_message(self, text: str, ticket: Ticket) -> dict[str, Any]:
         """Attach design images when the model can see them."""
         if ticket.design_images and getattr(self.author, "supports_images", False):
-            return {"role": "user", "content": text, "_images": ticket.design_images}
+            return {
+                "role": "user",
+                "content": text,
+                "_images": [_shrink(i) for i in ticket.design_images],
+            }
         if ticket.design_images:
             text += (
                 "\n\nNote: design images are attached to the ticket but this model cannot "
@@ -614,6 +625,60 @@ def _open_questions(plan: str) -> list[str]:
             continue
         questions.append(cleaned)
     return questions
+
+
+MAX_IMAGE_EDGE = 1024
+
+
+def _shrink(image: Attachment) -> Attachment:
+    """Downscale a design image once, before it enters the history.
+
+    The first user message is resent on every call, so each image is paid for
+    every turn. A 1440px mockup carries no more layout information than a
+    1024px one. Pillow is optional: without it the image goes as it is.
+    """
+    try:
+        import io
+
+        from PIL import Image  # type: ignore
+    except ImportError:
+        return image
+
+    try:
+        with Image.open(io.BytesIO(image.data)) as img:
+            if max(img.size) <= MAX_IMAGE_EDGE:
+                return image
+            ratio = MAX_IMAGE_EDGE / max(img.size)
+            resized = img.convert("RGB").resize(
+                (max(1, int(img.width * ratio)), max(1, int(img.height * ratio)))
+            )
+            buffer = io.BytesIO()
+            resized.save(buffer, format="PNG", optimize=True)
+    except Exception:  # noqa: BLE001 - a bad image must not end the run
+        return image
+
+    return Attachment(image.filename, "image/png", buffer.getvalue())
+
+
+def _compact_history(messages: list[dict[str, Any]]) -> None:
+    """Shrink tool results the model has already acted on.
+
+    The whole history goes over the wire on every call, so a file read costs
+    its tokens once per remaining turn. Keeping the newest results whole and
+    summarising the rest holds the conversation roughly flat instead of letting
+    it grow with every step.
+    """
+    indexes = [i for i, m in enumerate(messages) if m.get("_tool_results")]
+    for i in indexes[:-KEEP_FULL_RESULTS] if len(indexes) > KEEP_FULL_RESULTS else []:
+        for result in messages[i]["content"]:
+            body = result.get("content", "")
+            if len(body) > COMPACTED_LENGTH and not result.get("_compacted"):
+                result["content"] = (
+                    body[:COMPACTED_LENGTH]
+                    + f"\n...[{len(body)} chars, trimmed from the history. "
+                    "Read the file again if you still need it.]"
+                )
+                result["_compacted"] = True
 
 
 def _signature(call: ToolCall, generation: int) -> str:

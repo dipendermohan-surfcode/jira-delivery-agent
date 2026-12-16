@@ -15,7 +15,10 @@ import fnmatch
 from pathlib import Path
 from typing import Any
 
-MAX_READ_CHARS = 40_000
+# Every tool result stays in the message history and is resent on every later
+# call, so a generous read limit is paid for again and again. 12k characters is
+# a large HTML page; bigger files come back truncated with a note.
+MAX_READ_CHARS = 12_000
 
 
 class ToolError(Exception):
