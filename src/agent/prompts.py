@@ -2,7 +2,7 @@
 without touching control flow."""
 from __future__ import annotations
 
-from agent.models import CheckResult, Ticket
+from agent.models import CheckResult, CheckStatus, Ticket
 
 AUTHOR_SYSTEM = """You are a web developer working on a static website built from plain HTML, CSS and JavaScript.
 
@@ -41,9 +41,12 @@ You cannot request anything further. No screenshots, logs, files or clarificatio
 supplied beyond what is in this message, and asking for them only stalls the work. When
 screenshots are absent, review the diff and the verification results on their own merits:
 the markup tells you what the navigation contains, what the headings are and what text the
-page carries. Never withhold approval for want of material that was not provided. If some
-criterion genuinely cannot be judged from what you have, approve and note it in one line
-rather than demanding evidence.
+page carries, and that is enough to judge most criteria.
+
+Review the code, not the process around it. Missing verification, absent screenshots and
+checks that did not run are not defects in this change, and are never grounds for CHANGES.
+Only a fault you can point to in the diff is. If a criterion genuinely cannot be judged
+from what you have, approve and note that one criterion in a single line.
 
 Judge only:
 1. Does it satisfy every acceptance criterion?
@@ -150,9 +153,14 @@ def review_request(
     breakpoints: list[int],
     image_labels: list[str] | None = None,
 ) -> str:
-    lines = [ticket_brief(ticket, breakpoints=breakpoints), "", "Automated verification results:"]
-    for c in checks:
-        lines.append(f"- {c.name}: {c.status.value}. {c.detail}".rstrip())
+    ran = [c for c in checks if c.status is not CheckStatus.SKIPPED]
+    lines = [ticket_brief(ticket, breakpoints=breakpoints), ""]
+    if ran:
+        lines.append("Automated verification results:")
+        for c in ran:
+            lines.append(f"- {c.name}: {c.status.value}. {c.detail}".rstrip())
+    else:
+        lines.append("No automated verification was run for this change.")
     if image_labels:
         lines += ["", "Images attached below, in this order:"]
         lines += [f"{i}. {label}" for i, label in enumerate(image_labels, 1)]

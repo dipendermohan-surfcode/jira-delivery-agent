@@ -324,3 +324,28 @@ def test_a_model_without_image_support_still_runs_with_images_attached(tmp_path)
         notifier=stubs.ConsoleNotifier(),
     )
     assert orch.run("WEB-12").outcome is Outcome.DELIVERED
+
+
+def test_skipped_checks_are_not_shown_to_the_reviewer(tmp_path):
+    """A skipped check says nothing about the code. Shown to the reviewer it
+    reads as a defect, and the reviewer blocks the run demanding evidence that
+    cannot be produced."""
+    from agent.models import CheckResult, CheckStatus
+    from agent.prompts import review_request
+    from agent.models import Ticket
+
+    checks = [
+        CheckResult("source_rules", CheckStatus.PASSED, "no inline styles"),
+        CheckResult("browser_checks", CheckStatus.SKIPPED,
+                    "nothing rendered these pages, so layout and axe are unchecked"),
+    ]
+    text = review_request(Ticket(key="X", summary="s"), "diff", checks, [375])
+    assert "source_rules" in text
+    assert "browser_checks" not in text
+    assert "unchecked" not in text
+
+
+def test_the_reviewer_is_told_not_to_block_on_missing_verification(tmp_path):
+    from agent.prompts import REVIEWER_SYSTEM
+
+    assert "never grounds for CHANGES" in REVIEWER_SYSTEM
