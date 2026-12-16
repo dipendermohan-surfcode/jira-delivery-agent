@@ -226,8 +226,8 @@ def _tracker_with_images(images):
     return T()
 
 
-def test_design_images_are_used_when_the_ticket_has_them(tmp_path):
-    """Attached images reach the author model and the reviewer."""
+def _image_run(tmp_path, verifier_factory):
+    """Run with a design image attached; return what the author and reviewer saw."""
     from agent.models import Attachment
 
     png = Attachment("design.png", "image/png", b"\x89PNG-bytes")
@@ -237,17 +237,13 @@ def test_design_images_are_used_when_the_ticket_has_them(tmp_path):
     class Author(stubs.StubLlm):
         supports_images = True
         def complete(self, **kw):
-            author_saw.extend(
-                m for m in kw.get("messages", []) if m.get("_images")
-            )
+            author_saw.extend(m for m in kw.get("messages", []) if m.get("_images"))
             return super().complete(**kw)
 
     class Reviewer(stubs.StubLlm):
         supports_images = True
         def complete(self, **kw):
-            reviewer_saw.extend(
-                m for m in kw.get("messages", []) if m.get("_images")
-            )
+            reviewer_saw.extend(m for m in kw.get("messages", []) if m.get("_images"))
             return super().complete(**kw)
 
     orch = Orchestrator(
@@ -256,15 +252,48 @@ def test_design_images_are_used_when_the_ticket_has_them(tmp_path):
         reviewer=Reviewer(role="reviewer"),
         tracker=_tracker_with_images([png]),
         scm=stubs.StubSourceControl(cfg.workspace_root()),
-        verifier=stubs.StubVerifier(cfg.verify.breakpoints),
+        verifier=verifier_factory(cfg),
         deployer=stubs.StubDeployer(),
         notifier=stubs.ConsoleNotifier(),
     )
-    result = orch.run("WEB-10")
+    return orch.run("WEB-10"), author_saw, reviewer_saw
+
+
+def test_the_author_always_gets_the_design_images(tmp_path):
+    result, author_saw, _ = _image_run(
+        tmp_path, lambda cfg: stubs.StubVerifier(cfg.verify.breakpoints)
+    )
     assert result.outcome is Outcome.DELIVERED
     assert author_saw, "the author model never received the design image"
-    assert reviewer_saw, "the reviewer never received the design image"
     assert author_saw[0]["_images"][0].filename == "design.png"
+
+
+def test_the_reviewer_gets_no_images_when_nothing_was_rendered(tmp_path):
+    """A design with no screenshot beside it invites a comparison the reviewer
+    cannot make, and it then demands screenshots until the round limit stops
+    the run. So send nothing."""
+    _, _, reviewer_saw = _image_run(
+        tmp_path, lambda cfg: stubs.StubVerifier(cfg.verify.breakpoints)
+    )
+    assert not reviewer_saw
+
+
+def test_the_reviewer_gets_design_and_render_together(tmp_path):
+    """When screenshots exist, both go: that is the comparison worth making."""
+    shot = tmp_path / "terms-1440.png"
+    shot.write_bytes(b"\x89PNG-render")
+
+    class Rendering(stubs.StubVerifier):
+        def verify(self, site_root, ticket):
+            from agent.models import CheckResult, CheckStatus
+            return [
+                CheckResult("responsive", CheckStatus.PASSED, "ok", artifacts=[str(shot)])
+            ]
+
+    _, _, reviewer_saw = _image_run(tmp_path, lambda cfg: Rendering())
+    assert reviewer_saw
+    names = [i.filename for i in reviewer_saw[0]["_images"]]
+    assert "design.png" in names and "terms-1440.png" in names
 
 
 def test_a_ticket_with_no_images_runs_normally(tmp_path):

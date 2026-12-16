@@ -473,27 +473,34 @@ class Orchestrator:
         if not getattr(self.reviewer, "supports_images", False):
             return [], []
 
-        images: list[Attachment] = []
-        labels: list[str] = []
-
-        for design in ticket.design_images[:MAX_REVIEW_DESIGNS]:
-            images.append(design)
-            labels.append(f"design from the ticket: {design.filename}")
-
+        # Load the screenshots the verifier produced first. Design images are
+        # only useful next to these: sending a design with nothing rendered to
+        # compare it to makes the reviewer ask for screenshots that cannot
+        # exist, and it withholds approval until the round limit stops the run.
+        rendered: list[Attachment] = []
         seen: set[str] = set()
         for check in checks:
             for path_str in check.artifacts:
-                if path_str in seen or len(images) >= MAX_REVIEW_IMAGES:
+                if path_str in seen:
                     continue
                 seen.add(path_str)
                 path = Path(path_str)
                 try:
-                    images.append(
-                        Attachment(path.name, "image/png", path.read_bytes())
-                    )
+                    rendered.append(Attachment(path.name, "image/png", path.read_bytes()))
                 except OSError:
                     continue
-                labels.append(f"rendered: {path.name}")
+
+        if not rendered:
+            return [], []
+
+        images: list[Attachment] = []
+        labels: list[str] = []
+        for design in ticket.design_images[:MAX_REVIEW_DESIGNS]:
+            images.append(design)
+            labels.append(f"design from the ticket: {design.filename}")
+        for shot in rendered[: MAX_REVIEW_IMAGES - len(images)]:
+            images.append(shot)
+            labels.append(f"rendered: {shot.filename}")
 
         return images, labels
 
