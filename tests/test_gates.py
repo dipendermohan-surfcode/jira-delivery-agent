@@ -493,3 +493,31 @@ def test_block_is_still_available_for_unresolved_reviews(tmp_path):
     result = _reviewer_that_never_approves(cfg, stubs.StubLlm(role="author")).run("WEB-16")
     assert result.outcome is Outcome.BLOCKED
     assert result.reason is StopReason.REVIEW_REJECTED
+
+
+def test_compaction_keeps_the_newest_read_of_each_file(tmp_path):
+    """Trimming the latest read of a file the model is still editing makes it
+    guess the markup, and edit_file then fails on a byte-exact mismatch."""
+    from agent.orchestrator import _compact_history
+
+    def msg(about, body):
+        return {"role": "user", "_tool_results": True,
+                "content": [{"call_id": about, "content": body, "_about": about}]}
+
+    msgs = [
+        msg("read_file:index.html", "A" * 5000),    # superseded
+        msg("read_file:about.html", "B" * 5000),
+        msg("read_file:index.html", "C" * 5000),    # newest for index.html
+        msg("list_files:", "D" * 5000),
+        msg("read_file:styles.css", "E" * 5000),
+        msg("read_file:terms.html", "F" * 5000),
+        msg("list_files:", "G" * 5000),
+    ]
+    _compact_history(msgs)
+    kept = {m["content"][0]["_about"]: len(m["content"][0]["content"]) for m in msgs
+            if not m["content"][0].get("_compacted")}
+    assert "read_file:index.html" in kept
+    assert "read_file:about.html" in kept
+    assert "read_file:styles.css" in kept
+    # the superseded read of the same file is the one that goes
+    assert sum(1 for m in msgs if m["content"][0].get("_compacted")) == 2

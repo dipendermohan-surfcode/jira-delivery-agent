@@ -461,7 +461,12 @@ class Orchestrator:
         try:
             output = toolbox.dispatch(call.name, call.arguments)
             log.event("tool", name=call.name, args=_brief_args(call.arguments), ok=True)
-            return {"call_id": call.id, "content": output, "is_error": False}
+            return {
+                "call_id": call.id,
+                "content": output,
+                "is_error": False,
+                "_about": f"{call.name}:{call.arguments.get('path', '')}",
+            }
         except ForbiddenPath as exc:
             log.event("tool_forbidden", name=call.name, args=_brief_args(call.arguments))
             raise StopRun(StopReason.FORBIDDEN_PATH, str(exc)) from exc
@@ -699,16 +704,33 @@ def _shrink(image: Attachment) -> Attachment:
 
 
 def _compact_history(messages: list[dict[str, Any]]) -> None:
-    """Shrink tool results the model has already acted on.
+    """Shrink stale tool results, keeping the ones still being worked from.
 
-    The whole history goes over the wire on every call, so a file read costs
-    its tokens once per remaining turn. Keeping the newest results whole and
-    summarising the rest holds the conversation roughly flat instead of letting
-    it grow with every step.
+    The whole history is resent on every call, so a file read costs its tokens
+    once per remaining turn. But trimming the latest read of a file the model is
+    still editing makes it guess the markup from memory, and edit_file demands a
+    byte-exact match, so the edit fails and it reads the file again. Keeping the
+    newest result per file costs a little and saves that whole cycle.
     """
     indexes = [i for i, m in enumerate(messages) if m.get("_tool_results")]
-    for i in indexes[:-KEEP_FULL_RESULTS] if len(indexes) > KEEP_FULL_RESULTS else []:
+    recent = set(indexes[-KEEP_FULL_RESULTS:])
+    freshest: set[int] = set()
+
+    # Walk newest first and keep the first result seen for each file.
+    seen_about: set[str] = set()
+    for i in reversed(indexes):
         for result in messages[i]["content"]:
+            about = result.get("_about")
+            if about and about not in seen_about:
+                seen_about.add(about)
+                freshest.add(id(result))
+
+    for i in indexes:
+        if i in recent:
+            continue
+        for result in messages[i]["content"]:
+            if id(result) in freshest:
+                continue
             body = result.get("content", "")
             if len(body) > COMPACTED_LENGTH and not result.get("_compacted"):
                 result["content"] = (

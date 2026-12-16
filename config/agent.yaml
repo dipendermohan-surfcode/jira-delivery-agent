@@ -125,7 +125,7 @@ trigger:
 policy:
   max_files_changed: 40
   max_runtime_minutes: 45
-  max_iterations: 40
+  max_iterations: 60        # a five-file ticket with a review round needs room
   max_tokens: 600000
   max_build_fix_attempts: 3
   max_review_rounds: 2
