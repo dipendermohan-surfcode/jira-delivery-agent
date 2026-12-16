@@ -186,6 +186,9 @@ class StubVerifier:
     def __init__(self, breakpoints: list[int] | None = None):
         self.breakpoints = breakpoints or [375, 768, 1440]
 
+    def describe(self) -> list[str]:
+        return ["verifier          stub - nothing renders, every check passes unchecked"]
+
     def verify(self, site_root: str, ticket: Ticket) -> list[CheckResult]:
         entry = Path(site_root) / "contact.html"
         rendered = CheckResult(

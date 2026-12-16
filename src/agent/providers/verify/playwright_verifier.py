@@ -73,6 +73,23 @@ class PlaywrightVerifier:
 
     # ------------------------------------------------------------------
 
+    def describe(self) -> list[str]:
+        """Launches the browser so the probe proves it actually starts."""
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            browser = self._launch(pw)
+            version = browser.version
+            browser.close()
+        channel = self.cfg.verify.browser_channel or "bundled chromium"
+        lines = [
+            f"verifier          playwright / {channel} ({version})",
+            f"breakpoints       {', '.join(str(b) for b in self.cfg.verify.breakpoints)}px",
+            f"axe               {'on' if self.cfg.verify.axe.enabled else 'off'}",
+            f"lighthouse        {'on' if self.cfg.verify.lighthouse.enabled else 'off'}",
+        ]
+        return lines
+
     def verify(self, site_root: str, ticket: Ticket) -> list[CheckResult]:
         from playwright.sync_api import sync_playwright
 

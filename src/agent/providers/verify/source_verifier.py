@@ -26,6 +26,13 @@ class SourceVerifier:
     def __init__(self, config: AgentConfig):
         self.cfg = config
 
+    def describe(self) -> list[str]:
+        return [
+            "verifier          source rules only, no browser",
+            "checks            inline styles, absolute paths, missing img alt",
+            "NOT checked       rendering, console errors, broken assets, layout, axe",
+        ]
+
     def verify(self, site_root: str, ticket: Ticket) -> list[CheckResult]:
         root = Path(site_root)
         pages = sorted(p for p in root.glob("*.html"))[:MAX_PAGES]

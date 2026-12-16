@@ -465,25 +465,18 @@ def _probe(config, providers, issue_key: str | None) -> int:
         failures += 1
         print(f"  FAILED            {type(exc).__name__}: {exc}")
 
-    print("\nBrowser")
+    print("\nVerification")
     verifier = providers["verifier"]
-    kind = type(verifier).__name__
-    if kind == "StubVerifier":
-        print("  verifier          stub — nothing renders, every check passes unchecked")
-    else:
-        try:
-            from playwright.sync_api import sync_playwright
-
-            with sync_playwright() as pw:
-                browser = verifier._launch(pw)
-                version = browser.version
-                browser.close()
-            channel = config.verify.browser_channel or "bundled chromium"
-            print(f"  browser           {channel} ({version})")
-            print(f"  breakpoints       {', '.join(str(b) for b in config.verify.breakpoints)}px")
-        except Exception as exc:  # noqa: BLE001
-            failures += 1
-            print(f"  FAILED            {exc}")
+    try:
+        describe = getattr(verifier, "describe", None)
+        if callable(describe):
+            for line in describe():
+                print(f"  {line}")
+        else:
+            print(f"  verifier          {type(verifier).__name__} (no description available)")
+    except Exception as exc:  # noqa: BLE001
+        failures += 1
+        print(f"  FAILED            {type(exc).__name__}: {exc}")
 
     print()
     print("probe passed" if not failures else f"probe found {failures} problem(s)")
