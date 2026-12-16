@@ -13,6 +13,12 @@ from agent.models import Attachment, Ticket
 
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp")
 
+# Every comment the agent posts carries this prefix, and every comment carrying
+# it is filtered out when reading. Without that, a re-run reads back its own
+# previous plans and stop messages as if a person had written them, and after a
+# few attempts they crowd out the comments that actually matter.
+AGENT_MARKER = "[agent]"
+
 
 class JiraTracker:
     def __init__(
@@ -55,6 +61,7 @@ class JiraTracker:
             adf.to_text(c.get("body")).strip()
             for c in (f.get("comment", {}) or {}).get("comments", [])
         ]
+        comments = [c for c in comments if not c.lstrip().startswith(AGENT_MARKER)]
 
         return Ticket(
             key=key,
@@ -91,6 +98,8 @@ class JiraTracker:
         return out
 
     def comment(self, key: str, body: str) -> None:
+        if not body.lstrip().startswith(AGENT_MARKER):
+            body = f"{AGENT_MARKER} {body.lstrip()}"
         post(
             f"{self.base}/rest/api/3/issue/{key}/comment",
             headers=self.headers,

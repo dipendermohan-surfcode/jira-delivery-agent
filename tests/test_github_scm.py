@@ -86,3 +86,46 @@ def test_push_fetches_the_branch_before_leasing(tmp_path):
 
 
 _real_post, _real_get = gh.post, gh.get
+
+
+def test_the_agent_does_not_read_back_its_own_comments():
+    """A re-run must not treat its own previous plan as input from a person."""
+    from agent import adf
+    from agent.providers.tracker import jira as jira_mod
+
+    posted = {}
+
+    def fake_post(url, **kw):
+        posted["body"] = adf.to_text(kw["json_body"]["body"]).strip()
+
+    def fake_get(url, **kw):
+        return {
+            "fields": {
+                "summary": "s",
+                "description": None,
+                "labels": [],
+                "comment": {
+                    "comments": [
+                        {"body": {"type": "doc", "content": [
+                            {"type": "paragraph", "content": [
+                                {"type": "text", "text": "[agent] Agent plan: do the thing"}]}]}},
+                        {"body": {"type": "doc", "content": [
+                            {"type": "paragraph", "content": [
+                                {"type": "text", "text": "Use the blue from the header, not navy"}]}]}},
+                    ]
+                },
+                "attachment": [],
+            }
+        }
+
+    real_post, real_get = jira_mod.post, jira_mod.get
+    jira_mod.post, jira_mod.get = fake_post, fake_get
+    try:
+        tracker = jira_mod.JiraTracker("https://x.atlassian.net", "e@x", "tok")
+        ticket = tracker.fetch("KAN-6")
+        tracker.comment("KAN-6", "Agent plan: something")
+    finally:
+        jira_mod.post, jira_mod.get = real_post, real_get
+
+    assert ticket.comments == ["Use the blue from the header, not navy"]
+    assert posted["body"].startswith("[agent]")
