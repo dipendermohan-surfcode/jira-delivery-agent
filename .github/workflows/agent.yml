@@ -5,8 +5,8 @@
 #   workflow_dispatch    - you, from the Actions tab, for one ticket
 #   schedule             - a safety net that sweeps anything the webhook missed
 #
-# This workflow lives in the AGENT repo, not the site repo. It checks the site
-# repo out separately, so the agent's own code and the site it edits stay apart.
+# Steps are deliberately small. When something fails on a runner you cannot
+# attach a debugger, so the step name has to be the diagnosis.
 name: Delivery agent
 
 on:
@@ -20,16 +20,20 @@ on:
       dry_run:
         description: 'Build but do not push or transition'
         type: boolean
-        default: false
+        default: true
   schedule:
-    - cron: '17 * * * *'      # hourly sweep; webhook failures should not lose work
+    - cron: '17 * * * *'
 
 permissions:
   contents: read
 
 concurrency:
   group: delivery-agent
-  cancel-in-progress: false   # never cancel a run mid-push
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   deliver:
@@ -42,13 +46,59 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: pip
 
-      - name: Install
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Install the agent
+        run: pip install -e . --verbose
+
+      - name: Smoke test (no credentials needed)
+        run: python -m agent selftest
+
+      - name: Install Playwright
+        run: pip install playwright
+
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Use the runner's Chromium, not Edge
         run: |
-          pip install -e .
-          pip install playwright
-          playwright install --with-deps chromium
+          python - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("config/agent.yaml")
+          t = p.read_text(encoding="utf-8")
+          t = re.sub(r"^(\s*)browser_channel:.*$", r"\1browser_channel: null", t, flags=re.M)
+          p.write_text(t, encoding="utf-8")
+          print(t)
+          PY
+
+      - name: Check the credentials reached the runner
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.SITE_REPO_TOKEN }}
+        run: |
+          missing=0
+          for name in OPENAI_API_KEY JIRA_EMAIL JIRA_API_TOKEN GITHUB_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::secret $name is empty or not set"
+              missing=1
+            else
+              echo "$name present (${#name} chars in name, value hidden)"
+            fi
+          done
+          exit $missing
+
+      - name: Probe Jira, GitHub, the model and the browser
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.SITE_REPO_TOKEN }}
+          ISSUE_KEY: ${{ github.event.client_payload.issue_key || inputs.issue_key }}
+        run: python -m agent probe "$ISSUE_KEY"
 
       - name: Run
         env:
@@ -59,22 +109,12 @@ jobs:
           ISSUE_KEY: ${{ github.event.client_payload.issue_key || inputs.issue_key }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          # The runner downloads Chromium normally, so use it rather than Edge.
-          python - <<'PY'
-          import re, pathlib
-          p = pathlib.Path("config/agent.yaml")
-          t = p.read_text(encoding="utf-8")
-          t = re.sub(r"^(\s*)browser_channel:.*$", r"\1browser_channel: null", t, flags=re.M)
-          p.write_text(t, encoding="utf-8")
-          PY
-
           flags=""
           if [ "$DRY_RUN" = "true" ]; then flags="--dry-run"; fi
 
           if [ -n "$ISSUE_KEY" ]; then
             python -m agent run "$ISSUE_KEY" $flags
           else
-            # Scheduled sweep: take whatever is sitting in the trigger status.
             python -m agent watch --once $flags
           fi
 
@@ -85,3 +125,4 @@ jobs:
           name: run-log
           path: runs/
           retention-days: 14
+          if-no-files-found: ignore
