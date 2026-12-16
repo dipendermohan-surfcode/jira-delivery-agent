@@ -20,7 +20,7 @@ import base64
 import subprocess
 from pathlib import Path
 
-from agent.http import basic_auth, get, post, request
+from agent.http import HttpError, basic_auth, get, post, request
 from agent.models import PullRequest
 
 API = "https://api.github.com"
@@ -119,11 +119,26 @@ class GitHubSourceControl:
         if files:
             self._git("add", "--", *files)
         else:
-            self._git("add", "-A")
+            # No named files means the run has nothing to show for itself.
+            # `git add -A` here would sweep in anything else sitting in the
+            # worktree, so refuse instead.
+            raise GitError(
+                "no files were reported as changed, so there is nothing to commit"
+            )
+
         status = self._git("status", "--porcelain")
         if not status:
-            raise GitError("nothing to commit: the model reported changes but the tree is clean")
+            raise GitError(
+                "nothing to commit: the files were written but their content is identical "
+                "to what is already on the branch"
+            )
+
         self._git("commit", "-m", message)
+
+        # Fetch the remote branch first, if it exists. --force-with-lease
+        # compares against refs/remotes/origin/<branch>, and without that ref
+        # git refuses the push with "stale info" on any re-run of a ticket.
+        self._git("fetch", "origin", branch, check=False)
         self._git("push", "--force-with-lease", "origin", f"HEAD:refs/heads/{branch}")
         return self._git("rev-parse", "HEAD")
 
@@ -140,18 +155,46 @@ class GitHubSourceControl:
     # ------------------------------------------------------------- REST
 
     def open_pr(self, branch: str, title: str, body: str) -> PullRequest:
-        data = post(
-            f"{API}/repos/{self.owner}/{self.repo}/pulls",
-            headers=self.headers,
-            json_body={
-                "title": title,
-                "head": branch,
-                "base": self.base_branch,
-                "body": body,
-                "maintainer_can_modify": True,
-            },
-        )
+        """Open a PR, or return the one already open for this branch.
+
+        Re-running a ticket is normal: the push updates the branch, and GitHub
+        answers 422 because a pull request for it already exists. That is not a
+        failure — the work is pushed and the PR is there.
+        """
+        try:
+            data = post(
+                f"{API}/repos/{self.owner}/{self.repo}/pulls",
+                headers=self.headers,
+                json_body={
+                    "title": title,
+                    "head": branch,
+                    "base": self.base_branch,
+                    "body": body,
+                    "maintainer_can_modify": True,
+                },
+            )
+        except HttpError as exc:
+            if exc.status != 422:
+                raise
+            existing = self.find_open_pr(branch)
+            if existing is None:
+                raise
+            return existing
         return PullRequest(number=data["number"], url=data["html_url"], branch=branch)
+
+    def find_open_pr(self, branch: str) -> PullRequest | None:
+        try:
+            found = get(
+                f"{API}/repos/{self.owner}/{self.repo}/pulls"
+                f"?head={self.owner}:{branch}&state=open",
+                headers=self.headers,
+            )
+        except HttpError:
+            return None
+        if not found:
+            return None
+        pr = found[0]
+        return PullRequest(number=pr["number"], url=pr["html_url"], branch=branch)
 
     def whoami(self) -> str:
         return get(f"{API}/user", headers=self.headers).get("login", "unknown")
