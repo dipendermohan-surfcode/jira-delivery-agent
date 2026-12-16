@@ -26,10 +26,25 @@ for something not written down, write it down here.
 
 ## CSS
 
+**All styling goes in `styles.css`. Never use a `style` attribute in HTML.**
+Inline styles cannot be reused, cannot be overridden, and are invisible to anyone
+reading the stylesheet. If an element needs styling, give it a class and write the
+rule in `styles.css`.
+
+- Reuse an existing class before inventing a new one. Read `styles.css` first and
+  check whether `.card`, `.lede`, `.callout` or similar already does the job.
+- A new class gets its rule added to `styles.css`, grouped with related rules, not
+  appended at the bottom.
 - Mobile first. Base styles are the small-screen case; `min-width` media queries add to them.
 - Breakpoints: 375, 768, 1440.
 - Use the existing custom properties in `:root`. Do not introduce new colour literals.
 - No `!important`.
+
+## Links and paths
+
+**Always use relative paths: `styles.css`, not `/styles.css`.**
+This site is served from a subpath on GitHub Pages, so an absolute path resolves to
+the domain root and 404s in production while working perfectly on localhost.
 
 ## Line endings
 

@@ -13,6 +13,11 @@ Rules:
 - Read a file before you edit it. Quote old_string byte for byte, indentation included.
 - Plain HTML, CSS and JS only. Do not add a framework, a build step or a package manager.
 - Follow the repo conventions file if one was supplied.
+- Never write a style attribute in HTML. Read the stylesheet, reuse a class if one
+  fits, otherwise add a class and write its rule in the stylesheet. Inline styles
+  fail review.
+- Use relative paths for assets and links. An absolute path like /styles.css breaks
+  when the site is served from a subpath.
 - Write semantic, accessible markup: real landmarks, alt text on images, labels on inputs,
   sensible heading order. Accessibility is a gate this work has to pass.
 - Make it responsive at the breakpoints given. Design for small screens first.
@@ -35,7 +40,7 @@ can be valid HTML and still be visually wrong.
 Judge only:
 1. Does it satisfy every acceptance criterion?
 2. Does the rendered result match the design images, where those were supplied?
-3. Is the markup accessible and semantic?
+3. Is the markup accessible and semantic, with no inline style attributes?
 4. Is it responsive at the stated breakpoints?
 5. Is anything in the diff outside the ticket's scope?
 

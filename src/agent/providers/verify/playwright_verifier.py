@@ -175,6 +175,8 @@ class PlaywrightVerifier:
                 )
             )
 
+        results.append(self._check_source_rules(site_root, pages))
+
         if self.cfg.verify.lighthouse.enabled:
             results.append(self._run_lighthouse(site_root, pages[0]))
 
@@ -248,6 +250,40 @@ class PlaywrightVerifier:
                     f"{count} element(s)) — {violation.get('help', '')}"
                 )
         return problems
+
+    def _check_source_rules(self, site_root: str, pages: list[str]) -> CheckResult:
+        """Rules a browser cannot see, so they are read out of the source.
+
+        A prompt asks the model not to do these things; this makes it a gate.
+        """
+        import re
+
+        inline = re.compile(r"<[^>]+\sstyle\s*=", re.I)
+        absolute = re.compile(r'(?:href|src)\s*=\s*["\']/(?!/)', re.I)
+
+        problems: list[str] = []
+        for name in pages:
+            try:
+                html = (Path(site_root) / name).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            count = len(inline.findall(html))
+            if count:
+                problems.append(
+                    f"{name}: {count} inline style attribute(s); styling belongs in the stylesheet"
+                )
+            roots = len(absolute.findall(html))
+            if roots:
+                problems.append(
+                    f"{name}: {roots} absolute path(s) starting with /; these 404 when the "
+                    "site is served from a subpath"
+                )
+
+        return CheckResult(
+            "source_rules",
+            CheckStatus.FAILED if problems else CheckStatus.PASSED,
+            "; ".join(problems[:6]) if problems else "no inline styles, no absolute paths",
+        )
 
     def _run_lighthouse(self, site_root: str, entry: str) -> CheckResult:
         with _Server(site_root) as server:
