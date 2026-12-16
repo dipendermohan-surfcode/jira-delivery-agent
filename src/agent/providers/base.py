@@ -68,7 +68,16 @@ class SourceControl(Protocol):
 class SiteVerifier(Protocol):
     """Renders the site and returns one CheckResult per gate."""
 
-    def verify(self, site_root: str, ticket: Ticket) -> list[CheckResult]: ...
+    def verify(
+        self, site_root: str, ticket: Ticket, changed: list[str] | None = None
+    ) -> list[CheckResult]:
+        """`changed` lists the files this run touched, relative to the repo root.
+
+        A run is answerable for what it changed, not for the whole site. Checking
+        every page means a pre-existing fault in a file the ticket never
+        mentioned fails the run, and the agent then "fixes" work nobody asked
+        it to touch.
+        """
 
 
 @runtime_checkable

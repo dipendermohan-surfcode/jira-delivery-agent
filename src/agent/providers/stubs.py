@@ -189,7 +189,7 @@ class StubVerifier:
     def describe(self) -> list[str]:
         return ["verifier          stub - nothing renders, every check passes unchecked"]
 
-    def verify(self, site_root: str, ticket: Ticket) -> list[CheckResult]:
+    def verify(self, site_root: str, ticket: Ticket, changed=None) -> list[CheckResult]:
         entry = Path(site_root) / "contact.html"
         rendered = CheckResult(
             name="renders",

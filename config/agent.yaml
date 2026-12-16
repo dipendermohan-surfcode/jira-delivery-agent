@@ -69,6 +69,10 @@ verify:
                               # playwright = render in a browser, all checks
                               # source     = HTML rules only, no browser
                               # stub       = nothing (tests only)
+  scope: changed              # changed | all
+                              # changed = only the pages this run touched. A fault
+                              # in a page the ticket never mentioned is somebody
+                              # else's ticket, not a reason to fail this run.
   required: false             # refuse to run if Playwright is missing, rather
                               # than silently passing every page unchecked
   browser_channel: msedge     # msedge | chrome | null (null downloads Chromium,

@@ -197,7 +197,7 @@ class Orchestrator:
                 checks = []
                 break
 
-            checks = self.verifier.verify(site_root, ticket)
+            checks = self.verifier.verify(site_root, ticket, sorted(toolbox.touched))
             result.checks = checks
             failed = [c for c in checks if c.failed]
             log.event(

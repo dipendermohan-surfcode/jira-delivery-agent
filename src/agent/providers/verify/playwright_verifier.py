@@ -90,10 +90,12 @@ class PlaywrightVerifier:
         ]
         return lines
 
-    def verify(self, site_root: str, ticket: Ticket) -> list[CheckResult]:
+    def verify(
+        self, site_root: str, ticket: Ticket, changed: list[str] | None = None
+    ) -> list[CheckResult]:
         from playwright.sync_api import sync_playwright
 
-        pages = self._pages_to_check(site_root)
+        pages = self._pages_to_check(site_root, changed)
         if not pages:
             return [CheckResult("renders", CheckStatus.FAILED, f"no .html files found in {site_root}")]
 
@@ -231,9 +233,16 @@ class PlaywrightVerifier:
                 f"  Underlying error: {exc}"
             ) from None
 
-    def _pages_to_check(self, site_root: str) -> list[str]:
-        """The entry page first, then any other page at the top level."""
+    def _pages_to_check(self, site_root: str, changed: list[str] | None = None) -> list[str]:
+        """The pages this run changed, or every page when scope is "all"."""
         root = Path(site_root)
+        if self.cfg.verify.scope == "changed" and changed is not None:
+            names = [
+                n for n in changed
+                if n.lower().endswith(".html") and (root / n).exists()
+            ]
+            return names[:MAX_PAGES]
+
         entry = self.cfg.site.entry
         names = []
         if (root / entry).exists():

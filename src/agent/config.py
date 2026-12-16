@@ -123,8 +123,9 @@ class LighthouseConfig:
 
 @dataclass
 class VerifyConfig:
-    provider: str = "playwright"     # playwright | stub
+    provider: str = "playwright"     # playwright | source | stub
     required: bool = True            # refuse to run if the verifier is unavailable
+    scope: str = "changed"           # changed | all
     browser_channel: Optional[str] = None   # msedge | chrome | None for bundled chromium
     breakpoints: list[int] = field(default_factory=lambda: [375, 768, 1440])
     fail_on_console_errors: bool = True
@@ -229,6 +230,7 @@ class AgentConfig:
             verify=VerifyConfig(
                 provider=v.get("provider", "playwright"),
                 required=v.get("required", True),
+                scope=v.get("scope", "changed"),
                 browser_channel=v.get("browser_channel"),
                 breakpoints=v.get("breakpoints", [375, 768, 1440]),
                 fail_on_console_errors=v.get("fail_on_console_errors", True),

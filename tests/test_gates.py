@@ -11,7 +11,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agent.config import AgentConfig
-from agent.models import LlmResponse, Outcome, StopReason, ToolCall, Usage
+from agent.models import CheckStatus, LlmResponse, Outcome, StopReason, ToolCall, Usage
 from agent.orchestrator import Orchestrator
 from agent.providers import stubs
 
@@ -284,7 +284,7 @@ def test_the_reviewer_gets_design_and_render_together(tmp_path):
     shot.write_bytes(b"\x89PNG-render")
 
     class Rendering(stubs.StubVerifier):
-        def verify(self, site_root, ticket):
+        def verify(self, site_root, ticket, changed=None):
             from agent.models import CheckResult, CheckStatus
             return [
                 CheckResult("responsive", CheckStatus.PASSED, "ok", artifacts=[str(shot)])
@@ -392,3 +392,29 @@ def test_repeated_reads_with_no_edit_between_still_stop_the_run(tmp_path):
     result = build(cfg, author).run("WEB-14")
     assert result.outcome is Outcome.BLOCKED
     assert result.reason is StopReason.STUCK_IN_LOOP
+
+
+def test_verification_only_covers_what_the_run_changed(tmp_path):
+    """A fault in a page this ticket never mentioned is somebody else's ticket."""
+    from agent.config import AgentConfig
+    from agent.models import Ticket
+    from agent.providers.verify.source_verifier import SourceVerifier
+
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "untouched.html").write_text(
+        '<html><body><p style="color:red">pre-existing problem</p></body></html>',
+        encoding="utf-8")
+    (site / "new.html").write_text(
+        '<html><body><p class="clean">fine</p></body></html>', encoding="utf-8")
+
+    scoped = SourceVerifier(AgentConfig.from_dict({"verify": {"provider": "source"}}))
+    results = scoped.verify(str(site), Ticket(key="X", summary="s"), ["new.html"])
+    assert results[0].status is CheckStatus.PASSED, results[0].detail
+
+    whole = SourceVerifier(
+        AgentConfig.from_dict({"verify": {"provider": "source", "scope": "all"}})
+    )
+    results = whole.verify(str(site), Ticket(key="X", summary="s"), ["new.html"])
+    assert results[0].status is CheckStatus.FAILED
+    assert "untouched.html" in results[0].detail
