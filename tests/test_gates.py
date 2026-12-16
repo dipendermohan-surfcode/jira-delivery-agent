@@ -418,3 +418,26 @@ def test_verification_only_covers_what_the_run_changed(tmp_path):
     results = whole.verify(str(site), Ticket(key="X", summary="s"), ["new.html"])
     assert results[0].status is CheckStatus.FAILED
     assert "untouched.html" in results[0].detail
+
+
+def test_comments_are_presented_as_overriding_the_criteria(tmp_path):
+    """A comment written after the criteria is the current instruction."""
+    from agent.models import Ticket
+    from agent.prompts import AUTHOR_SYSTEM, REVIEWER_SYSTEM, review_request, ticket_brief
+
+    ticket = Ticket(
+        key="KAN-6",
+        summary="Add a terms page",
+        acceptance_criteria=["The Terms link goes after Privacy"],
+        comments=["Actually put Terms before Privacy"],
+    )
+
+    brief = ticket_brief(ticket)
+    assert "Actually put Terms before Privacy" in brief
+    assert "the comment is the current instruction" in brief
+
+    # the reviewer sees the comments too, and is told they amend the criteria
+    review = review_request(ticket, "diff", [], [375])
+    assert "Actually put Terms before Privacy" in review
+    assert "as amended by the comments" in REVIEWER_SYSTEM
+    assert "override them" in AUTHOR_SYSTEM

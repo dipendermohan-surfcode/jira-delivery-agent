@@ -13,6 +13,9 @@ Rules:
 - Read a file before you edit it. Quote old_string byte for byte, indentation included.
 - Plain HTML, CSS and JS only. Do not add a framework, a build step or a package manager.
 - Follow the repo conventions file if one was supplied.
+- Comments on the ticket were written after the acceptance criteria and override them
+  where the two disagree. Say in your finish summary which criterion a comment changed
+  and what you did instead.
 - Never write a style attribute in HTML. Read the stylesheet, reuse a class if one
   fits, otherwise add a class and write its rule in the stylesheet. Inline styles
   fail review.
@@ -48,8 +51,14 @@ checks that did not run are not defects in this change, and are never grounds fo
 Only a fault you can point to in the diff is. If a criterion genuinely cannot be judged
 from what you have, approve and note that one criterion in a single line.
 
+The acceptance criteria are the starting contract, and comments on the ticket amend it.
+Where a comment asks for something different from a criterion, the comment is what was
+wanted and the criterion is stale: work that follows the comment is correct, and flagging
+it as a deviation is wrong. Where the newest comment contradicts an older one, the newest
+wins.
+
 Judge only:
-1. Does it satisfy every acceptance criterion?
+1. Does it satisfy every acceptance criterion, as amended by the comments?
 2. Does the rendered result match the design images, where those were supplied?
 3. Is the markup accessible and semantic, with no inline style attributes?
 4. Is it responsive at the stated breakpoints?
@@ -74,7 +83,16 @@ def ticket_brief(ticket: Ticket, conventions: str = "", breakpoints: list[int] |
         parts += ["", "Acceptance criteria:"]
         parts += [f"{i}. {ac}" for i, ac in enumerate(ticket.acceptance_criteria, 1)]
     if ticket.comments:
-        parts += ["", "Comments on the ticket:"]
+        parts += [
+            "",
+            "Comments on the ticket, oldest first:",
+            "These were written after the acceptance criteria. Where a comment asks for "
+            "something different from a criterion, the comment is the current instruction "
+            "and the criterion is out of date: follow the comment. Where a comment adds "
+            "something the criteria do not cover, do that too. Where the newest comment "
+            "contradicts an older one, the newest wins.",
+            "",
+        ]
         parts += [f"- {c}" for c in ticket.comments[:10]]
     if breakpoints:
         parts += ["", f"Responsive breakpoints to support (px): {', '.join(map(str, breakpoints))}"]
