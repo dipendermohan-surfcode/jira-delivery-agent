@@ -41,7 +41,7 @@ SECTIONS = [
      "You can ask us what data we hold about you, ask for it to be corrected, or ask for "
      "it to be deleted. We respond within 30 days.", []),
     ("Contact us",
-     "Questions about this policy go to privacy@surfcode.example, or through the contact "
+     "Questions about this policy go to privacy@deepplayground.example, or through the contact "
      "page. Either reaches the same inbox.", []),
 ]
 
@@ -57,7 +57,7 @@ def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stack
 
     # header
     if stacked_nav:
-        d.text((pad, 24), "Surfcode", font=font("Bold", 20), fill=INK)
+        d.text((pad, 24), "deepplayground", font=font("Bold", 20), fill=INK)
         x, ny = pad, 64
         for label in nav:
             f = font("Regular", 15)
@@ -69,7 +69,7 @@ def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stack
             x += w + 20
         head_h = 104
     else:
-        d.text((pad, 30), "Surfcode", font=font("Bold", 22), fill=INK)
+        d.text((pad, 30), "deepplayground", font=font("Bold", 22), fill=INK)
         x = width - pad
         for label in reversed(nav):
             f = font("Regular", 17)
@@ -140,7 +140,7 @@ def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stack
     y += box_h + 48
 
     d.line([(0, y), (width, y)], fill=LINE, width=1)
-    d.text((pad, y + 22), "© 2026 Surfcode. All rights reserved.",
+    d.text((pad, y + 22), "© 2026 deepplayground. All rights reserved.",
            font=font("Regular", 14), fill=INK_SOFT)
     y += 70
 
