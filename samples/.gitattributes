@@ -1,0 +1,9 @@
+# Copy to the root of the FrontendDevelopment repo.
+# Ends the CRLF/LF churn that otherwise shows up as a diff on files nobody touched.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary

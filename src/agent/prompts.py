@@ -1,0 +1,122 @@
+"""Prompt construction. Kept apart from the orchestrator so wording can change
+without touching control flow."""
+from __future__ import annotations
+
+from agent.models import CheckResult, Ticket
+
+AUTHOR_SYSTEM = """You are a web developer working on a static website built from plain HTML, CSS and JavaScript.
+
+You are given one ticket. Implement exactly what it asks for and nothing more.
+
+Rules:
+- Work only through the tools provided. You cannot run shell commands.
+- Read a file before you edit it. Quote old_string byte for byte, indentation included.
+- Plain HTML, CSS and JS only. Do not add a framework, a build step or a package manager.
+- Follow the repo conventions file if one was supplied.
+- Write semantic, accessible markup: real landmarks, alt text on images, labels on inputs,
+  sensible heading order. Accessibility is a gate this work has to pass.
+- Make it responsive at the breakpoints given. Design for small screens first.
+- Do not touch files outside what the ticket needs. A large diff fails the run.
+- If the ticket is too vague to implement without guessing at something that matters,
+  say so plainly in your reply instead of calling tools, and do not call finish.
+- When the work is complete, call finish with a summary mapping each acceptance
+  criterion to what you did.
+"""
+
+REVIEWER_SYSTEM = """You are reviewing another developer's work on a static website before it opens as a pull request.
+
+You see the ticket, the diff, the verification results and, where available, screenshots of
+the rendered page at each breakpoint alongside any design images from the ticket. You did
+not write this code and you have no stake in defending it.
+
+When screenshots are supplied, judge what you can see, not what the markup claims. A page
+can be valid HTML and still be visually wrong.
+
+Judge only:
+1. Does it satisfy every acceptance criterion?
+2. Does the rendered result match the design images, where those were supplied?
+3. Is the markup accessible and semantic?
+4. Is it responsive at the stated breakpoints?
+5. Is anything in the diff outside the ticket's scope?
+
+Reply with APPROVED on its own first line if it is ready.
+Otherwise reply with CHANGES on its own first line, then a numbered list of specific,
+actionable findings. Do not restate what is already correct. Do not suggest improvements
+the ticket did not ask for.
+"""
+
+
+def ticket_brief(ticket: Ticket, conventions: str = "", breakpoints: list[int] | None = None) -> str:
+    parts = [
+        f"Ticket: {ticket.key}",
+        f"Summary: {ticket.summary}",
+        "",
+        "Description:",
+        ticket.description or "(none given)",
+    ]
+    if ticket.acceptance_criteria:
+        parts += ["", "Acceptance criteria:"]
+        parts += [f"{i}. {ac}" for i, ac in enumerate(ticket.acceptance_criteria, 1)]
+    if ticket.comments:
+        parts += ["", "Comments on the ticket:"]
+        parts += [f"- {c}" for c in ticket.comments[:10]]
+    if breakpoints:
+        parts += ["", f"Responsive breakpoints to support (px): {', '.join(map(str, breakpoints))}"]
+    if conventions:
+        parts += ["", "Repo conventions (these override your own preferences):", conventions]
+    if ticket.design_images:
+        names = ", ".join(a.filename for a in ticket.design_images)
+        parts += ["", f"Design images attached to the ticket: {names}. They are included below."]
+    return "\n".join(parts)
+
+
+def plan_request(ticket: Ticket) -> str:
+    return (
+        "Before writing any code, restate the scope as a checklist of concrete changes.\n"
+        "For each acceptance criterion, say what you will build.\n"
+        "\n"
+        "Then decide whether you can proceed. Raise an open question ONLY where a choice "
+        "would change what a reviewer sees and the ticket does not settle it, and where a "
+        "sensible default does not exist. Conventional choices you should simply make, "
+        "without asking: wording of helper text, spacing, which existing CSS variable to "
+        "reuse, where in the nav a link goes, whether a form posts to a placeholder.\n"
+        "\n"
+        "End your reply with a line reading exactly:\n"
+        "  OPEN QUESTIONS: NONE\n"
+        "if you can proceed, or:\n"
+        "  OPEN QUESTIONS\n"
+        "followed by a numbered list, if you genuinely cannot.\n"
+        "Do not call tools yet."
+    )
+
+
+def review_request(
+    ticket: Ticket,
+    diff: str,
+    checks: list[CheckResult],
+    breakpoints: list[int],
+    image_labels: list[str] | None = None,
+) -> str:
+    lines = [ticket_brief(ticket, breakpoints=breakpoints), "", "Automated verification results:"]
+    for c in checks:
+        lines.append(f"- {c.name}: {c.status.value}. {c.detail}".rstrip())
+    if image_labels:
+        lines += ["", "Images attached below, in this order:"]
+        lines += [f"{i}. {label}" for i, label in enumerate(image_labels, 1)]
+    lines += ["", "Diff under review:", "", diff]
+    return "\n".join(lines)
+
+
+def fix_request(findings: str) -> str:
+    return (
+        "The reviewer asked for changes before this can open as a pull request. "
+        "Address every finding, then call finish again.\n\n" + findings
+    )
+
+
+def verify_fix_request(checks: list[CheckResult]) -> str:
+    failed = [c for c in checks if c.failed]
+    lines = ["Verification failed. Fix these, then call finish again.", ""]
+    for c in failed:
+        lines.append(f"- {c.name}: {c.detail}")
+    return "\n".join(lines)

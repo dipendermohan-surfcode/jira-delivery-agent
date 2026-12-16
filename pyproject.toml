@@ -1,0 +1,28 @@
+[project]
+name = "jira-web-agent"
+version = "0.1.0"
+description = "Autonomous Jira delivery agent for static websites"
+requires-python = ">=3.10"
+# Every LLM and REST call goes through the standard library, so a build runner
+# needs nothing but PyYAML. Vendor SDKs are deliberately not dependencies.
+dependencies = [
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+verify = ["playwright>=1.47"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[project.scripts]
+agent = "agent.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"

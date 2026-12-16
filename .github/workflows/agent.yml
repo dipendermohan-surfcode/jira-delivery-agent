@@ -1,0 +1,87 @@
+# Runs the delivery agent in GitHub Actions.
+#
+# Fired three ways:
+#   repository_dispatch  - a Jira Automation rule, the moment a ticket is moved
+#   workflow_dispatch    - you, from the Actions tab, for one ticket
+#   schedule             - a safety net that sweeps anything the webhook missed
+#
+# This workflow lives in the AGENT repo, not the site repo. It checks the site
+# repo out separately, so the agent's own code and the site it edits stay apart.
+name: Delivery agent
+
+on:
+  repository_dispatch:
+    types: [jira-ticket-ready]
+  workflow_dispatch:
+    inputs:
+      issue_key:
+        description: 'Jira issue key, e.g. KAN-5'
+        required: true
+      dry_run:
+        description: 'Build but do not push or transition'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 * * * *'      # hourly sweep; webhook failures should not lose work
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery-agent
+  cancel-in-progress: false   # never cancel a run mid-push
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the agent
+        uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install -e .
+          pip install playwright
+          playwright install --with-deps chromium
+
+      - name: Run
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.SITE_REPO_TOKEN }}
+          ISSUE_KEY: ${{ github.event.client_payload.issue_key || inputs.issue_key }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          # The runner downloads Chromium normally, so use it rather than Edge.
+          python - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("config/agent.yaml")
+          t = p.read_text(encoding="utf-8")
+          t = re.sub(r"^(\s*)browser_channel:.*$", r"\1browser_channel: null", t, flags=re.M)
+          p.write_text(t, encoding="utf-8")
+          PY
+
+          flags=""
+          if [ "$DRY_RUN" = "true" ]; then flags="--dry-run"; fi
+
+          if [ -n "$ISSUE_KEY" ]; then
+            python -m agent run "$ISSUE_KEY" $flags
+          else
+            # Scheduled sweep: take whatever is sitting in the trigger status.
+            python -m agent watch --once $flags
+          fi
+
+      - name: Keep the run log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-log
+          path: runs/
+          retention-days: 14

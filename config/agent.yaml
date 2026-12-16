@@ -1,0 +1,140 @@
+# Copy to config/agent.yaml and edit. Secrets are references only, never values.
+# Reference forms: env:NAME  |  file:/path/to/secret  |  vault://path (not yet implemented)
+
+llm:
+  # stub         - scripted, no key, no network. Runs the whole pipeline.
+  # anthropic    - model: claude-opus-5 | claude-sonnet-5-5 | claude-haiku-5-5
+  # openai       - model: whatever your account has
+  # azure_openai - model is the DEPLOYMENT name; also set endpoint and api_version
+  # ollama       - local, set endpoint (default http://localhost:11434)
+  provider: openai
+  model: gpt-4.1            # whatever your account has; the adapter adapts to it
+  max_tokens: 16000
+  temperature: 0
+  api_key_ref: env:OPENAI_API_KEY
+  # endpoint: https://your-resource.openai.azure.com
+  # api_version: "2024-10-21"
+
+  # The reviewer runs as a separate call with its own context so it cannot
+  # inherit the author's reasoning. It may be a different vendor entirely --
+  # a second opinion from the same model is worth less. Omit to reuse the
+  # author config.
+  review:
+    provider: openai
+    model: gpt-4.1          # ideally a different vendor from the author
+    api_key_ref: env:OPENAI_API_KEY
+
+issue_tracker:
+  provider: jira              # stub | jira
+  base_url: https://dipendermohan.atlassian.net
+  project: KAN
+  # If your board has a dedicated Acceptance Criteria field, put its id here
+  # (find it with: /rest/api/3/field). Otherwise criteria are read from an
+  # "Acceptance Criteria" heading in the description.
+  acceptance_criteria_field: null
+  email_ref: env:JIRA_EMAIL
+  token_ref: env:JIRA_API_TOKEN
+  transitions:
+    # Must be status names that exist on the KAN board:
+    # To Do, In Progress, In Review, Done
+    start: In Progress
+    done: In Review          # work finished, waiting on a human
+    blocked: To Do           # no Blocked status on this board, so it goes back
+                             # to the backlog with the reason as a comment.
+                             # Leave a value empty to comment without moving it.
+
+source_control:
+  provider: github            # stub | github | github_rest
+  owner: dipendermohan-surfcode
+  repo: FrontendDevelopment
+  base_branch: main           # probe will tell you if the real default differs
+  branch_pattern: "feature/{issue_key}"
+  commit_template: "{issue_key} {summary}"
+  token_ref: env:GITHUB_TOKEN
+  open_pr: true
+  auto_merge: false           # never true
+
+workspace:
+  root: ./workspace           # persistent clone lives here, reused across runs
+  conventions_file: .agent/conventions.md
+
+site:
+  root: "."                   # folder inside the repo that holds index.html
+  entry: index.html
+  build_command: null         # plain HTML needs none; e.g. "npm run build" later
+  dist_dir: null              # where build output lands, if there is a build
+
+verify:
+  provider: playwright        # playwright | stub
+  required: true              # refuse to run if Playwright is missing, rather
+                              # than silently passing every page unchecked
+  browser_channel: msedge     # msedge | chrome | null (null downloads Chromium,
+                              # which a corporate TLS proxy will block)
+  breakpoints: [375, 768, 1440]
+  fail_on_console_errors: true
+  check_broken_assets: true
+  axe:
+    enabled: true
+    fail_on: [critical, serious]
+    source: null              # path to a local axe.min.js if the CDN is blocked
+  lighthouse:
+    enabled: false            # needs Node; turn on once `npx lighthouse` works
+    min_scores:
+      performance: 80
+      accessibility: 90
+      best-practices: 90
+      seo: 90
+  design_match:
+    enabled: true             # review model compares screenshots to Jira design attachments
+
+deploy:
+  # stub                 - do nothing
+  # github_pages_actions - watch the repo's workflow after the push
+  #
+  # The agent never deploys. It pushes a branch; the workflow runs when a human
+  # merges the PR to main. Keep it that way: a merge is the approval step.
+  provider: github_pages_actions
+  workflow_file: .github/workflows/ci.yml
+  wait_for_run: true          # wait for CI on the agent's branch, not the deploy
+  timeout_minutes: 10
+
+notify:
+  provider: console           # console | slack | teams
+  webhook_ref: env:NOTIFY_WEBHOOK
+  on: [delivered, blocked, failed]
+
+# What watch mode treats as "this one is yours".
+trigger:
+  status: Ready for Agent     # the board column that hands work to the agent
+  jql: null                   # set to override the status query entirely
+  poll_seconds: 60
+  max_per_poll: 1             # tickets to start per poll; keep at 1
+  state_file: runs/watch-state.json
+  retry_blocked: false        # true = re-run a ticket moved back into the status
+                              # after it blocked
+
+policy:
+  max_files_changed: 40
+  max_runtime_minutes: 45
+  max_iterations: 40
+  max_tokens: 400000
+  max_build_fix_attempts: 3
+  max_review_rounds: 2
+  forbidden_paths:
+    - ".git/**"
+    - ".github/workflows/**"
+    - "node_modules/**"
+  # ask            - stop and put the questions on the ticket
+  # assume_and_record - proceed on the best reading, state every assumption
+  ambiguity: ask
+
+  dry_run: false              # true = do the work, push nothing, touch no ticket
+
+  # Each gate can be turned off. They are the reason a run can be left alone,
+  # so turn one off knowing what it was catching.
+  gates:
+    ambiguity: true           # stop when the ticket leaves real choices open
+    diff_size: true           # stop when the diff exceeds max_files_changed
+    verify: true              # render the pages and check them
+    review: true              # second model reviews the diff and screenshots
+  # forbidden_paths has no switch on purpose: some files always need a human.

@@ -1,0 +1,39 @@
+# Copy to .github/workflows/deploy.yml in the FrontendDevelopment repo.
+# Publishes the site to GitHub Pages on every push to the default branch.
+# The agent never runs this: it pushes a branch, and this fires after a human merges.
+name: Deploy to Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # enablement: true turns Pages on and switches its source to GitHub
+      # Actions if it is not already. Without it, this job fails with
+      # "Get Pages site failed" until someone changes the dropdown by hand.
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4
