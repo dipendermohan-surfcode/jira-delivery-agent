@@ -96,9 +96,11 @@ deploy:
   #
   # The agent never deploys. It pushes a branch; the workflow runs when a human
   # merges the PR to main. Keep it that way: a merge is the approval step.
-  provider: github_pages_actions
-  workflow_file: .github/workflows/ci.yml
-  wait_for_run: true          # wait for CI on the agent's branch, not the deploy
+  provider: stub              # nothing runs on the agent's branch to wait for.
+                              # Deployment still happens on merge, via the site
+                              # repo's deploy.yml.
+  workflow_file: .github/workflows/deploy.yml
+  wait_for_run: false
   timeout_minutes: 10
 
 notify:

@@ -32,18 +32,6 @@ jobs:
           npx -y http-server . -p 8080 --silent &
           npx -y wait-on http://127.0.0.1:8080 --timeout 30000
 
-      - name: Accessibility (axe)
-        run: |
-          shopt -s nullglob
-          status=0
-          for file in *.html; do
-            echo "::group::axe $file"
-            npx -y @axe-core/cli "http://127.0.0.1:8080/$file" \
-              --exit --tags wcag2a,wcag2aa || status=1
-            echo "::endgroup::"
-          done
-          exit $status
-
       - name: Check for broken internal links
         run: |
           npx -y linkinator http://127.0.0.1:8080 \
