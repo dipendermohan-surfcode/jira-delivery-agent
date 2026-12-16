@@ -91,6 +91,9 @@ class ToolBox:
         self.forbidden = forbidden or []
         self.touched: set[str] = set()
         self.finished_summary: str | None = None
+        # Bumped on every successful write. Repeated reads only mean a loop
+        # when nothing has changed between them.
+        self.generation = 0
 
     # -- path safety -------------------------------------------------------
 
@@ -150,6 +153,7 @@ class ToolBox:
         existed = target.exists()
         target.write_text(content, encoding="utf-8", newline="\n")
         self.touched.add(path)
+        self.generation += 1
         verb = "overwrote" if existed else "created"
         return f"{verb} {path} ({len(content)} chars)"
 
@@ -171,6 +175,7 @@ class ToolBox:
             )
         target.write_text(text.replace(old_string, new_string), encoding="utf-8", newline="\n")
         self.touched.add(path)
+        self.generation += 1
         return f"edited {path}"
 
     def _tool_finish(self, summary: str) -> str:

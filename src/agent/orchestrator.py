@@ -55,8 +55,8 @@ MAX_NUDGES = 2
 # An identical tool call repeated this many times is a loop, not research. The
 # iteration cap would eventually catch it, but only after spending the whole
 # token budget and reporting the wrong reason.
-REPEAT_WARN = 2
-REPEAT_STOP = 4
+REPEAT_WARN = 3
+REPEAT_STOP = 5
 
 
 class Orchestrator:
@@ -395,7 +395,7 @@ class Orchestrator:
 
             results = []
             for call in response.tool_calls:
-                signature = _signature(call)
+                signature = _signature(call, toolbox.generation)
                 repeats[signature] = repeats.get(signature, 0) + 1
                 seen = repeats[signature]
 
@@ -616,16 +616,20 @@ def _open_questions(plan: str) -> list[str]:
     return questions
 
 
-def _signature(call: ToolCall) -> str:
-    """Identifies a tool call for loop detection. Arguments are truncated so a
-    large write still compares equal to an identical large write."""
+def _signature(call: ToolCall, generation: int) -> str:
+    """Identifies a tool call for loop detection.
+
+    The generation is part of the identity: reading a file, editing it, then
+    reading it again is three different questions, and counting the two reads
+    as a repeat stops a model doing exactly what it should.
+    """
     import json
 
     try:
         rendered = json.dumps(call.arguments, sort_keys=True)
     except TypeError:
         rendered = str(call.arguments)
-    return f"{call.name}:{rendered[:500]}"
+    return f"{generation}:{call.name}:{rendered[:500]}"
 
 
 def _brief_args(args: dict[str, Any]) -> dict[str, Any]:

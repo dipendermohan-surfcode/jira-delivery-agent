@@ -349,3 +349,46 @@ def test_the_reviewer_is_told_not_to_block_on_missing_verification(tmp_path):
     from agent.prompts import REVIEWER_SYSTEM
 
     assert "never grounds for CHANGES" in REVIEWER_SYSTEM
+
+
+def test_reading_a_file_again_after_editing_it_is_not_a_loop(tmp_path):
+    """Read, edit, read again is the correct way to verify an edit. Counting
+    the two reads as a repeat stops the model doing the right thing."""
+    cfg = make_config(tmp_path)
+    read = ToolCall("r", "read_file", {"path": "index.html"})
+    author = ScriptedLlm([
+        LlmResponse(text="plan", usage=Usage(10, 10)),
+        LlmResponse(text="look", tool_calls=[read], stop_reason="tool_use", usage=Usage(10, 10)),
+        LlmResponse(
+            text="edit",
+            tool_calls=[ToolCall("w", "write_file", {"path": "contact.html", "content": "<p>a</p>"})],
+            stop_reason="tool_use", usage=Usage(10, 10),
+        ),
+        LlmResponse(text="look again", tool_calls=[read], stop_reason="tool_use", usage=Usage(10, 10)),
+        LlmResponse(
+            text="edit again",
+            tool_calls=[ToolCall("w2", "write_file", {"path": "contact.html", "content": "<p>b</p>"})],
+            stop_reason="tool_use", usage=Usage(10, 10),
+        ),
+        LlmResponse(text="look once more", tool_calls=[read], stop_reason="tool_use", usage=Usage(10, 10)),
+        LlmResponse(
+            text="done",
+            tool_calls=[ToolCall("f", "finish", {"summary": "done"})],
+            stop_reason="tool_use", usage=Usage(10, 10),
+        ),
+    ])
+    result = build(cfg, author).run("WEB-13")
+    assert result.outcome is Outcome.DELIVERED, result.message
+
+
+def test_repeated_reads_with_no_edit_between_still_stop_the_run(tmp_path):
+    """The real loop: nothing changes and the same question is asked again."""
+    cfg = make_config(tmp_path, max_iterations=50)
+    read = ToolCall("r", "read_file", {"path": "index.html"})
+    author = ScriptedLlm([
+        LlmResponse(text="plan", usage=Usage(10, 10)),
+        LlmResponse(text="look", tool_calls=[read], stop_reason="tool_use", usage=Usage(10, 10)),
+    ])
+    result = build(cfg, author).run("WEB-14")
+    assert result.outcome is Outcome.BLOCKED
+    assert result.reason is StopReason.STUCK_IN_LOOP
