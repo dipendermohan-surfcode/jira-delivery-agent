@@ -177,6 +177,7 @@ class PolicyConfig:
     max_tokens: int = 400_000
     max_build_fix_attempts: int = 3
     max_review_rounds: int = 2
+    unresolved_review: str = "deliver"   # deliver | block
     forbidden_paths: list[str] = field(default_factory=list)
     ambiguity: str = "ask"          # ask | assume_and_record
     dry_run: bool = False           # do the work, write nothing to Jira or GitHub
@@ -258,6 +259,8 @@ class AgentConfig:
     def validate(self) -> None:
         if self.scm.auto_merge:
             raise ConfigError("source_control.auto_merge must be false. The agent never merges.")
+        if self.policy.unresolved_review not in ("deliver", "block"):
+            raise ConfigError("policy.unresolved_review must be 'deliver' or 'block'")
         if self.policy.ambiguity not in ("ask", "assume_and_record"):
             raise ConfigError("policy.ambiguity must be 'ask' or 'assume_and_record'")
         unknown = set(self.policy.gates) - set(PolicyConfig.GATE_NAMES)

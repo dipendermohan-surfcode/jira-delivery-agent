@@ -220,7 +220,9 @@ class Orchestrator:
 
         # 8. GATE: review by a second model with its own context.
         diff = self._diff(toolbox)
-        self._gate_review(ticket, diff, checks, messages, toolbox, budget, log)
+        result.unresolved_findings = self._gate_review(
+            ticket, diff, checks, messages, toolbox, budget, log
+        )
 
         # 9. Commit, push, open the PR. Never merge.
         files = sorted(toolbox.touched)
@@ -245,7 +247,11 @@ class Orchestrator:
 
         pr = None
         if self.cfg.scm.open_pr:
-            pr = self.scm.open_pr(branch, message, self._pr_body(ticket, toolbox, checks))
+            pr = self.scm.open_pr(
+                branch,
+                message,
+                self._pr_body(ticket, toolbox, checks, result.unresolved_findings),
+            )
             result.pull_request = pr
             log.event("pr_opened", url=pr.url, number=pr.number)
 
@@ -253,7 +259,10 @@ class Orchestrator:
         deployment = self.deployer.deploy(branch)
         log.event("deployed", status=deployment.status, url=deployment.url)
 
-        self.tracker.comment(issue_key, self._ticket_comment(toolbox, checks, pr, deployment))
+        self.tracker.comment(
+            issue_key,
+            self._ticket_comment(toolbox, checks, pr, deployment, result.unresolved_findings),
+        )
         self.tracker.transition(issue_key, self.cfg.tracker.transitions.get("done", "Ready for QA"))
         result.outcome = Outcome.DELIVERED
 
@@ -321,10 +330,12 @@ class Orchestrator:
         toolbox: ToolBox,
         budget: RunBudget,
         log: RunLog,
-    ) -> None:
+    ) -> str:
+        """Returns "" when approved, or the outstanding findings when the
+        reviewer is still unhappy and policy says to deliver anyway."""
         if not self.cfg.policy.gate("review"):
             log.event("gate_disabled", gate="review")
-            return
+            return ""
 
         for round_no in range(1, self.cfg.policy.max_review_rounds + 1):
             images, labels = self._review_images(ticket, checks)
@@ -350,12 +361,19 @@ class Orchestrator:
             log.event("review", round=round_no, verdict=verdict, findings=review.text)
 
             if verdict.startswith("APPROVED"):
-                return
+                return ""
             if round_no == self.cfg.policy.max_review_rounds:
-                raise StopRun(
-                    StopReason.REVIEW_REJECTED,
-                    f"the reviewer still wants changes after {round_no} rounds:\n{review.text}",
-                )
+                if self.cfg.policy.unresolved_review == "block":
+                    raise StopRun(
+                        StopReason.REVIEW_REJECTED,
+                        f"the reviewer still wants changes after {round_no} rounds:\n"
+                        f"{review.text}",
+                    )
+                # Deliver anyway. The author has had its rounds and fixed what
+                # it could; throwing the work away leaves you with nothing to
+                # look at, and a human reviews the pull request regardless.
+                log.event("review_unresolved", rounds=round_no, findings=review.text)
+                return review.text
             messages.append({"role": "user", "content": fix_request(review.text)})
             toolbox.finished_summary = None
             self._implement(messages, toolbox, budget, log)
@@ -535,7 +553,13 @@ class Orchestrator:
         files = self.scm.changed_files() or sorted(toolbox.touched)
         return "\n".join(files) or "(no files changed)"
 
-    def _pr_body(self, ticket: Ticket, toolbox: ToolBox, checks: list[CheckResult]) -> str:
+    def _pr_body(
+        self,
+        ticket: Ticket,
+        toolbox: ToolBox,
+        checks: list[CheckResult],
+        unresolved: str = "",
+    ) -> str:
         lines = [
             f"Delivers {ticket.key}: {ticket.summary}",
             "",
@@ -549,10 +573,22 @@ class Orchestrator:
         for c in checks:
             mark = {"passed": "PASS", "failed": "FAIL", "skipped": "SKIP"}[c.status.value]
             lines.append(f"- {mark} {c.name}. {c.detail}".rstrip())
+        if unresolved:
+            lines += [
+                "",
+                "## Review findings not resolved",
+                "",
+                "The reviewer still wanted these after the agent's repair rounds. "
+                "They may be real or may be wrong; judge them yourself.",
+                "",
+                unresolved,
+            ]
         lines += ["", "_Opened by the delivery agent. Not merged automatically._"]
         return "\n".join(lines)
 
-    def _ticket_comment(self, toolbox: ToolBox, checks: list[CheckResult], pr, deployment) -> str:
+    def _ticket_comment(
+        self, toolbox: ToolBox, checks: list[CheckResult], pr, deployment, unresolved: str = ""
+    ) -> str:
         lines = ["Agent delivered this ticket.", "", toolbox.finished_summary or ""]
         if pr:
             lines += ["", f"Pull request: {pr.url}"]
@@ -560,6 +596,8 @@ class Orchestrator:
             lines += [f"Preview: {deployment.url}"]
         passed = sum(1 for c in checks if c.status is CheckStatus.PASSED)
         lines += ["", f"Checks passed: {passed}/{len(checks)}"]
+        if unresolved:
+            lines += ["", "The reviewer still had findings, listed on the pull request."]
         return "\n".join(lines)
 
     def _report_block(self, issue_key: str, stop: StopRun, log: RunLog) -> None:

@@ -40,6 +40,10 @@ not write this code and you have no stake in defending it.
 When screenshots are supplied, judge what you can see, not what the markup claims. A page
 can be valid HTML and still be visually wrong.
 
+When none are supplied, you are reviewing code you cannot see rendered. Say nothing about
+how it looks. Every finding must quote something that is actually in the diff; if you
+cannot point at the line you are objecting to, it is not a finding.
+
 You cannot request anything further. No screenshots, logs, files or clarifications can be
 supplied beyond what is in this message, and asking for them only stalls the work. When
 screenshots are absent, review the diff and the verification results on their own merits:
@@ -182,6 +186,19 @@ def review_request(
     if image_labels:
         lines += ["", "Images attached below, in this order:"]
         lines += [f"{i}. {label}" for i, label in enumerate(image_labels, 1)]
+    else:
+        # Said explicitly, because a reviewer that expects images will otherwise
+        # write findings as though it had seen them.
+        lines += [
+            "",
+            "NO IMAGES ARE ATTACHED TO THIS MESSAGE.",
+            "You cannot see the rendered page, the design mockups, or any screenshot.",
+            "Do not comment on appearance, colour, spacing, font size, visual match or "
+            "how anything looks at any width: you have no evidence about them, and a "
+            "finding you cannot point to in the diff is a fabrication.",
+            "Judge only what the diff below actually shows: the markup, the text, the "
+            "class names and the CSS rules.",
+        ]
     lines += ["", "Diff under review:", "", diff]
     return "\n".join(lines)
 

@@ -168,6 +168,7 @@ class RunResult:
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: Optional[datetime] = None
     files_changed: list[str] = field(default_factory=list)
+    unresolved_findings: str = ""
 
     @property
     def duration_seconds(self) -> float:

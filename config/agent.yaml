@@ -129,6 +129,11 @@ policy:
   max_tokens: 600000
   max_build_fix_attempts: 3
   max_review_rounds: 2
+  # What to do when the reviewer still wants changes after those rounds.
+  # deliver = push, open the PR, and list the outstanding findings on it.
+  #           The author has fixed what it could; you judge the rest.
+  # block   = throw the run away and move the ticket back.
+  unresolved_review: deliver
   forbidden_paths:
     - ".git/**"
     - ".github/workflows/**"
@@ -145,5 +150,5 @@ policy:
     ambiguity: true           # stop when the ticket leaves real choices open
     diff_size: true           # stop when the diff exceeds max_files_changed
     verify: true              # render the pages and check them
-    review: true              # second model reviews the diff and screenshots
+    review: true              # second model reviews the diff
   # forbidden_paths has no switch on purpose: some files always need a human.

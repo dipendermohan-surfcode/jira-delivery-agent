@@ -1,9 +1,12 @@
 # Runs the delivery agent in GitHub Actions.
 #
-# Fired three ways:
+# Fired two ways, both deliberate:
 #   repository_dispatch  - a Jira Automation rule, the moment a ticket is moved
 #   workflow_dispatch    - you, from the Actions tab, for one ticket
-#   schedule             - a safety net that sweeps anything the webhook missed
+#
+# There is no schedule. An hourly sweep would start runs nobody asked for, and
+# a run costs tokens and pushes branches. Work starts when a person moves a
+# ticket or presses the button.
 #
 # Steps are deliberately small. When something fails on a runner you cannot
 # attach a debugger, so the step name has to be the diagnosis.
@@ -21,8 +24,6 @@ on:
         description: 'Build but do not push or transition'
         type: boolean
         default: true
-  schedule:
-    - cron: '17 * * * *'
 
 permissions:
   contents: read
@@ -112,11 +113,13 @@ jobs:
           flags=""
           if [ "$DRY_RUN" = "true" ]; then flags="--dry-run"; fi
 
-          if [ -n "$ISSUE_KEY" ]; then
-            python -m agent run "$ISSUE_KEY" $flags
-          else
-            python -m agent watch --once $flags
+          if [ -z "$ISSUE_KEY" ]; then
+            echo "::error::no issue key was supplied. A dispatch must carry"\
+                 "client_payload.issue_key, and a manual run needs the input."
+            exit 1
           fi
+
+          python -m agent run "$ISSUE_KEY" $flags
 
       - name: Keep the run log
         if: always()

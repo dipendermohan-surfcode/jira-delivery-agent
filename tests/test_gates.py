@@ -441,3 +441,55 @@ def test_comments_are_presented_as_overriding_the_criteria(tmp_path):
     assert "Actually put Terms before Privacy" in review
     assert "as amended by the comments" in REVIEWER_SYSTEM
     assert "override them" in AUTHOR_SYSTEM
+
+
+def test_the_reviewer_is_told_when_it_has_no_images(tmp_path):
+    """Without this the reviewer writes findings about spacing and colour it
+    never saw, and the run blocks on fabricated evidence."""
+    from agent.models import Ticket
+    from agent.prompts import review_request
+
+    with_none = review_request(Ticket(key="X", summary="s"), "diff", [], [375])
+    assert "NO IMAGES ARE ATTACHED" in with_none
+    assert "fabrication" in with_none
+
+    with_images = review_request(
+        Ticket(key="X", summary="s"), "diff", [], [375], ["rendered: a.png"]
+    )
+    assert "NO IMAGES ARE ATTACHED" not in with_images
+
+
+def _reviewer_that_never_approves(cfg, author):
+    class NeverHappy(stubs.StubLlm):
+        def complete(self, **kw):
+            return LlmResponse(
+                text="CHANGES\n1. The heading colour is wrong.",
+                usage=Usage(10, 10),
+            )
+    return Orchestrator(
+        cfg,
+        author=author,
+        reviewer=NeverHappy(role="reviewer"),
+        tracker=stubs.StubTracker(),
+        scm=stubs.StubSourceControl(cfg.workspace_root()),
+        verifier=stubs.StubVerifier(cfg.verify.breakpoints),
+        deployer=stubs.StubDeployer(),
+        notifier=stubs.ConsoleNotifier(),
+    )
+
+
+def test_unresolved_findings_still_produce_a_pull_request(tmp_path):
+    """The author fixed what it could. Throwing the work away leaves nothing to
+    look at, and a person reviews the PR anyway."""
+    cfg = make_config(tmp_path)
+    result = _reviewer_that_never_approves(cfg, stubs.StubLlm(role="author")).run("WEB-15")
+    assert result.outcome is Outcome.DELIVERED
+    assert result.pull_request is not None
+    assert "heading colour is wrong" in result.unresolved_findings
+
+
+def test_block_is_still_available_for_unresolved_reviews(tmp_path):
+    cfg = make_config(tmp_path, unresolved_review="block")
+    result = _reviewer_that_never_approves(cfg, stubs.StubLlm(role="author")).run("WEB-16")
+    assert result.outcome is Outcome.BLOCKED
+    assert result.reason is StopReason.REVIEW_REJECTED
