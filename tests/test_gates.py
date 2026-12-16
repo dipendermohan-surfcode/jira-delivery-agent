@@ -217,3 +217,81 @@ def test_a_repeat_warning_does_not_stop_a_run_that_recovers(tmp_path):
     ])
     result = build(cfg, author).run("WEB-9")
     assert result.outcome is Outcome.DELIVERED
+
+
+def _tracker_with_images(images):
+    class T(stubs.StubTracker):
+        def attachments(self, key):
+            return images
+    return T()
+
+
+def test_design_images_are_used_when_the_ticket_has_them(tmp_path):
+    """Attached images reach the author model and the reviewer."""
+    from agent.models import Attachment
+
+    png = Attachment("design.png", "image/png", b"\x89PNG-bytes")
+    cfg = make_config(tmp_path)
+    author_saw, reviewer_saw = [], []
+
+    class Author(stubs.StubLlm):
+        supports_images = True
+        def complete(self, **kw):
+            author_saw.extend(
+                m for m in kw.get("messages", []) if m.get("_images")
+            )
+            return super().complete(**kw)
+
+    class Reviewer(stubs.StubLlm):
+        supports_images = True
+        def complete(self, **kw):
+            reviewer_saw.extend(
+                m for m in kw.get("messages", []) if m.get("_images")
+            )
+            return super().complete(**kw)
+
+    orch = Orchestrator(
+        cfg,
+        author=Author(role="author"),
+        reviewer=Reviewer(role="reviewer"),
+        tracker=_tracker_with_images([png]),
+        scm=stubs.StubSourceControl(cfg.workspace_root()),
+        verifier=stubs.StubVerifier(cfg.verify.breakpoints),
+        deployer=stubs.StubDeployer(),
+        notifier=stubs.ConsoleNotifier(),
+    )
+    result = orch.run("WEB-10")
+    assert result.outcome is Outcome.DELIVERED
+    assert author_saw, "the author model never received the design image"
+    assert reviewer_saw, "the reviewer never received the design image"
+    assert author_saw[0]["_images"][0].filename == "design.png"
+
+
+def test_a_ticket_with_no_images_runs_normally(tmp_path):
+    """No attachments is not an error: the run proceeds on the written criteria."""
+    cfg = make_config(tmp_path)
+    result = build(cfg, stubs.StubLlm(role="author")).run("WEB-11")
+    assert result.outcome is Outcome.DELIVERED
+
+
+def test_a_model_without_image_support_still_runs_with_images_attached(tmp_path):
+    """The brief says to work from the text instead; nothing fails."""
+    from agent.models import Attachment
+
+    png = Attachment("design.png", "image/png", b"\x89PNG")
+    cfg = make_config(tmp_path)
+
+    class TextOnly(stubs.StubLlm):
+        supports_images = False
+
+    orch = Orchestrator(
+        cfg,
+        author=TextOnly(role="author"),
+        reviewer=TextOnly(role="reviewer"),
+        tracker=_tracker_with_images([png]),
+        scm=stubs.StubSourceControl(cfg.workspace_root()),
+        verifier=stubs.StubVerifier(cfg.verify.breakpoints),
+        deployer=stubs.StubDeployer(),
+        notifier=stubs.ConsoleNotifier(),
+    )
+    assert orch.run("WEB-12").outcome is Outcome.DELIVERED

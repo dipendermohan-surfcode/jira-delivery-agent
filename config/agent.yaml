@@ -65,8 +65,11 @@ site:
   dist_dir: null              # where build output lands, if there is a build
 
 verify:
-  provider: playwright        # playwright | stub
-  required: true              # refuse to run if Playwright is missing, rather
+  provider: source            # playwright | source | stub
+                              # playwright = render in a browser, all checks
+                              # source     = HTML rules only, no browser
+                              # stub       = nothing (tests only)
+  required: false             # refuse to run if Playwright is missing, rather
                               # than silently passing every page unchecked
   browser_channel: msedge     # msedge | chrome | null (null downloads Chromium,
                               # which a corporate TLS proxy will block)

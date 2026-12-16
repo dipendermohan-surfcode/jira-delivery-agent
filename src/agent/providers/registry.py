@@ -104,6 +104,12 @@ def build_all(cfg: AgentConfig) -> dict:
     verify_name = (cfg.verify.provider or "playwright").lower()
     if verify_name == "stub":
         verifier = stubs.StubVerifier(cfg.verify.breakpoints)
+    elif verify_name == "source":
+        # No browser: the rules that can be read out of the HTML, and an honest
+        # SKIPPED for everything that cannot.
+        from agent.providers.verify.source_verifier import SourceVerifier
+
+        verifier = SourceVerifier(cfg)
     elif verify_name == "playwright":
         try:
             from agent.providers.verify.playwright_verifier import PlaywrightVerifier
@@ -125,7 +131,10 @@ def build_all(cfg: AgentConfig) -> dict:
             print(f"WARNING: {message}\n  verify.required is false, so checks will pass unchecked.")
             verifier = stubs.StubVerifier(cfg.verify.breakpoints)
     else:
-        raise ConfigError(f"unknown verify provider {cfg.verify.provider!r}")
+        raise ConfigError(
+            f"unknown verify provider {cfg.verify.provider!r}. "
+            "Valid: playwright, source, stub"
+        )
 
     deploy_name = (cfg.deploy.provider or "stub").lower()
     if deploy_name == "stub":

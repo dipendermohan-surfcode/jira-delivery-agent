@@ -203,7 +203,7 @@ class StubVerifier:
             ),
             CheckResult("accessibility", CheckStatus.PASSED, "no critical or serious axe findings"),
             CheckResult("design_match", CheckStatus.SKIPPED, "no design images on the ticket"),
-        ]
+        ]  # stub only: these are fixtures for the tests, never a real verdict
 
 
 class StubDeployer:

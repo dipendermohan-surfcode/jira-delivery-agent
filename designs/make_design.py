@@ -24,36 +24,71 @@ INK, INK_SOFT = (22, 25, 29), (74, 80, 89)
 PAPER, PAPER_SFT = (255, 255, 255), (244, 246, 248)
 ACCENT, LINE = (21, 96, 122), (216, 221, 227)
 
-SECTIONS = [
-    ("What we collect",
-     "We keep collection to the minimum needed to run the site:",
-     ["Contact form submissions: your name, email address and message.",
-      "Basic analytics: pages visited and approximate region, with no cookies set.",
-      "Server logs: IP address and browser type, kept for 30 days."]),
-    ("How we use it",
-     "Contact form submissions are used to reply to you and nothing else. Analytics are "
-     "used to understand which pages are worth keeping. We do not sell your data, and we "
-     "do not share it with advertisers.", []),
-    ("Cookies",
-     "This site sets no tracking cookies. If that changes, this page will say so before "
-     "it happens.", []),
-    ("Your rights",
-     "You can ask us what data we hold about you, ask for it to be corrected, or ask for "
-     "it to be deleted. We respond within 30 days.", []),
-    ("Contact us",
-     "Questions about this policy go to privacy@deepplayground.example, or through the contact "
-     "page. Either reaches the same inbox.", []),
-]
+PRIVACY = {
+    "slug": "privacy-policy",
+    "nav_current": "Privacy",
+    "title": "Privacy policy",
+    "intro": "This policy explains what information this site collects, why it is collected, "
+             "and what you can do about it. It applies to this website only.",
+    "callout": ("Prefer the form?", "Use the contact page — it reaches the same inbox."),
+    "sections": [
+        ("What we collect",
+         "We keep collection to the minimum needed to run the site:",
+         ["Contact form submissions: your name, email address and message.",
+          "Basic analytics: pages visited and approximate region, with no cookies set.",
+          "Server logs: IP address and browser type, kept for 30 days."]),
+        ("How we use it",
+         "Contact form submissions are used to reply to you and nothing else. Analytics are "
+         "used to understand which pages are worth keeping. We do not sell your data, and we "
+         "do not share it with advertisers.", []),
+        ("Cookies",
+         "This site sets no tracking cookies. If that changes, this page will say so before "
+         "it happens.", []),
+        ("Your rights",
+         "You can ask us what data we hold about you, ask for it to be corrected, or ask for "
+         "it to be deleted. We respond within 30 days.", []),
+        ("Contact us",
+         "Questions about this policy go to privacy@deepplayground.example, or through the "
+         "contact page. Either reaches the same inbox.", []),
+    ],
+}
 
-INTRO = ("This policy explains what information this site collects, why it is collected, "
-         "and what you can do about it. It applies to this website only.")
+TERMS = {
+    "slug": "terms",
+    "nav_current": "Terms",
+    "title": "Terms of service",
+    "intro": "These terms cover how this website may be used. By browsing it you accept them. "
+             "They are deliberately short.",
+    "callout": ("Questions first?", "Ask through the contact page before you assume."),
+    "sections": [
+        ("Using this site",
+         "The site is provided for general information and anyone is welcome to read it. "
+         "Please do not attempt to disrupt it, overload it, or access parts of it that are "
+         "not published.", []),
+        ("Your content",
+         "Anything you send through the contact form stays yours. It is used only to reply "
+         "to you, and it is not published, sold or passed on.", []),
+        ("Our content",
+         "The text, design and code on this site belong to deepplayground. Quote a sentence "
+         "and link back if it is useful to you, but please ask before republishing a page "
+         "wholesale.", []),
+        ("No warranty",
+         "The site is provided as is. It may contain mistakes, and it may be unavailable "
+         "without notice. Nothing here is professional advice.", []),
+        ("Changes to these terms",
+         "These terms may change. The date at the top of this page shows when they last did, "
+         "and the current version is always the one published here.", []),
+        ("Contact",
+         "Questions about these terms go to terms@deepplayground.example, or through the "
+         "contact page.", []),
+    ],
+}
 
-
-def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stacked_nav):
+def render(spec, width, path, *, pad, content_w, title_size, h2_size, body_size, stacked_nav):
     img = Image.new("RGB", (width, 3000), PAPER)
     d = ImageDraw.Draw(img)
     cx = pad if stacked_nav else (width - content_w) // 2
-    nav = ["Home", "About", "Contact", "Privacy"]
+    nav = ["Home", "About", "Contact", "Privacy", "Terms"]
 
     # header
     if stacked_nav:
@@ -61,7 +96,7 @@ def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stack
         x, ny = pad, 64
         for label in nav:
             f = font("Regular", 15)
-            current = label == "Privacy"
+            current = label == spec["nav_current"]
             d.text((x, ny), label, font=f, fill=INK if current else ACCENT)
             w = d.textlength(label, font=f)
             if current:
@@ -75,7 +110,7 @@ def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stack
             f = font("Regular", 17)
             w = d.textlength(label, font=f)
             x -= w
-            current = label == "Privacy"
+            current = label == spec["nav_current"]
             d.text((x, 34), label, font=f, fill=INK if current else ACCENT)
             if current:
                 d.line([(x, 60), (x + w, 60)], fill=ACCENT, width=2)
@@ -107,14 +142,14 @@ def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stack
             y += gap
         y += 6
 
-    d.text((cx, y), "Privacy policy", font=font("Bold", title_size), fill=INK)
+    d.text((cx, y), spec["title"], font=font("Bold", title_size), fill=INK)
     y += title_size + 24
     d.text((cx, y), "Last updated 16 December 2026",
            font=font("Regular", body_size - 1), fill=INK_SOFT)
     y += body_size + 26
-    para(INTRO)
+    para(spec["intro"])
 
-    for title, body, items in SECTIONS:
+    for title, body, items in spec["sections"]:
         y += 20
         d.text((cx, y), title, font=font("Bold", h2_size), fill=INK)
         y += h2_size + 18
@@ -132,8 +167,8 @@ def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stack
     box_h = 86 if not stacked_nav else 96
     d.rounded_rectangle([cx, y, cx + content_w, y + box_h], radius=10,
                         fill=PAPER_SFT, outline=LINE)
-    d.text((cx + 20, y + 20), "Prefer the form?", font=font("Bold", body_size), fill=INK)
-    for i, line in enumerate(wrap("Use the contact page — it reaches the same inbox.",
+    d.text((cx + 20, y + 20), spec["callout"][0], font=font("Bold", body_size), fill=INK)
+    for i, line in enumerate(wrap(spec["callout"][1],
                                   font("Regular", body_size - 1), content_w - 44)):
         d.text((cx + 20, y + 46 + i * (body_size + 6)),
                line, font=font("Regular", body_size - 1), fill=INK_SOFT)
@@ -149,7 +184,9 @@ def render(width, path, *, pad, content_w, title_size, h2_size, body_size, stack
 
 
 out = Path(__file__).parent
-render(1440, out / "privacy-policy-desktop.png", pad=64, content_w=760,
-       title_size=46, h2_size=26, body_size=18, stacked_nav=False)
-render(375, out / "privacy-policy-mobile.png", pad=16, content_w=343,
-       title_size=30, h2_size=21, body_size=16, stacked_nav=True)
+
+for spec in (PRIVACY, TERMS):
+    render(spec, 1440, out / f"{spec['slug']}-desktop.png", pad=64, content_w=760,
+           title_size=46, h2_size=26, body_size=18, stacked_nav=False)
+    render(spec, 375, out / f"{spec['slug']}-mobile.png", pad=16, content_w=343,
+           title_size=30, h2_size=21, body_size=16, stacked_nav=True)
